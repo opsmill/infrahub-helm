@@ -270,7 +270,7 @@ prefectExporter:
 # service account has the Viewer role. A hook Job creates that service account
 # and stores its token in a Secret, which the Deployment mounts as a file.
 # ----------------------------------------------------------------------------
-grafana-mcp-setup:
+grafana-mcp-infrahub:
   # -- Install the Grafana MCP server. This one flag turns on both the `grafana-mcp` dependency
   # and the hook Job of this chart. When false, the chart creates no object for the server.
   enabled: false
@@ -300,8 +300,8 @@ grafana-mcp-setup:
     resources: {}
 
 # Values of the grafana-mcp dependency (https://github.com/grafana-community/helm-charts, chart
-# version 0.37.0). The dependency is installed only when `grafana-mcp-setup.enabled` is true. Its values
-# schema rejects an unknown key, so this chart keeps its own settings under `grafana-mcp-setup`.
+# version 0.37.0). The dependency is installed only when `grafana-mcp-infrahub.enabled` is true. Its values
+# schema rejects an unknown key, so this chart keeps its own settings under `grafana-mcp-infrahub`.
 # The settings below make the server read-only, and the chart refuses to render when one is removed.
 grafana-mcp:
   image:

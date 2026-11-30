@@ -73,19 +73,19 @@ of the Grafana community, version 0.37.0, installed as a dependency. (The `grafa
 hook Job. Settings are under two keys, because the values schema of the dependency rejects a key that
 it does not know:
 
-- `grafana-mcp-setup`: the flag `enabled` and the settings of the hook Job. `grafana-mcp-setup.enabled`
+- `grafana-mcp-infrahub`: the flag `enabled` and the settings of the hook Job. `grafana-mcp-infrahub.enabled`
   is the only flag: it turns on the dependency and the Job together.
 - `grafana-mcp`: the settings of the server, as the dependency defines them (Ingress, HTTPRoute,
   autoscaling, ServiceMonitor and others). This chart sets the options that make the server read-only.
 
-In short: `grafana-mcp` holds the settings of the upstream chart, and `grafana-mcp-setup` holds the flag
+In short: `grafana-mcp` holds the settings of the upstream chart, and `grafana-mcp-infrahub` holds the flag
 and the token Job.
 
 Set a token that the AI assistant sends, and turn the server on:
 
 ```sh
 helm upgrade --install obs charts/infrahub-observability -n infrahub \
-  --set grafana-mcp-setup.enabled=true \
+  --set grafana-mcp-infrahub.enabled=true \
   --set grafana-mcp.serverAuth.tokenSecret.name=my-grafana-mcp-token
 ```
 
@@ -101,7 +101,7 @@ What the chart creates:
 - A hook Job, after each install and upgrade, that creates the Grafana service account
   `infrahub-grafana-mcp` and stores its token in the Secret `grafana-mcp-service-account-token`.
   The Job logs in to Grafana as the admin user, with the admin Secret of the Grafana sub-chart or
-  `grafana-mcp-setup.grafanaAdminSecret`. It keeps a stored token that Grafana still accepts and replaces
+  `grafana-mcp-infrahub.grafanaAdminSecret`. It keeps a stored token that Grafana still accepts and replaces
   one that Grafana refuses. The Job and the server never print a token.
 
 The name of the Grafana token Secret is the `secretName` of the volume `grafana-token` in
@@ -228,13 +228,13 @@ default. Delete the PVCs explicitly if you want a clean slate.
 | global.kubernetesClusterDomain | string | `"cluster.local"` | Cluster DNS domain. Used for fully-qualified service names if needed. |
 | global.podLabels | object | `{}` | Pod-level labels merged into the standard selector labels. |
 | grafana | object | `{"adminPassword":"admin","adminUser":"admin","enabled":true,"env":{"GF_LOG_LEVEL":"warn","GF_USERS_ALLOW_SIGN_UP":"false"},"ingress":{"enabled":false},"persistence":{"enabled":true,"size":"5Gi"},"service":{"type":"ClusterIP"},"sidecar":{"dashboards":{"enabled":true,"label":"grafana_dashboard","labelValue":"1","searchNamespace":"ALL"},"datasources":{"enabled":true,"label":"grafana_datasource","labelValue":"1","searchNamespace":"ALL"}}}` | -------------------------------------------------------------------------- |
-| grafana-mcp-setup | object | `{"enabled":false,"grafanaAdminSecret":"","tokenJob":{"containerSecurityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true},"image":{"pullPolicy":"","repository":"grafana/grafana","tag":"11.1.5"},"resources":{},"securityContext":{"fsGroup":472,"runAsGroup":472,"runAsNonRoot":true,"runAsUser":472}}}` | -------------------------------------------------------------------------- |
-| grafana-mcp-setup.enabled | bool | `false` | Install the Grafana MCP server. This one flag turns on both the `grafana-mcp` dependency and the hook Job of this chart. When false, the chart creates no object for the server. |
-| grafana-mcp-setup.grafanaAdminSecret | string | `""` | Name of the Secret with the Grafana admin user and password, which the hook Job uses to create the service account. Empty: the admin Secret of the grafana sub-chart (or `grafana.admin.existingSecret` when that is set). |
-| grafana-mcp-setup.tokenJob.containerSecurityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Container-level security context of the Job. |
-| grafana-mcp-setup.tokenJob.image | object | `{"pullPolicy":"","repository":"grafana/grafana","tag":"11.1.5"}` | Image of the hook Job. It needs curl, sed, grep and base64: the Grafana image has them. |
-| grafana-mcp-setup.tokenJob.resources | object | `{}` | Resources of the Job. |
-| grafana-mcp-setup.tokenJob.securityContext | object | `{"fsGroup":472,"runAsGroup":472,"runAsNonRoot":true,"runAsUser":472}` | Pod-level security context of the Job pod. |
+| grafana-mcp-infrahub | object | `{"enabled":false,"grafanaAdminSecret":"","tokenJob":{"containerSecurityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true},"image":{"pullPolicy":"","repository":"grafana/grafana","tag":"11.1.5"},"resources":{},"securityContext":{"fsGroup":472,"runAsGroup":472,"runAsNonRoot":true,"runAsUser":472}}}` | -------------------------------------------------------------------------- |
+| grafana-mcp-infrahub.enabled | bool | `false` | Install the Grafana MCP server. This one flag turns on both the `grafana-mcp` dependency and the hook Job of this chart. When false, the chart creates no object for the server. |
+| grafana-mcp-infrahub.grafanaAdminSecret | string | `""` | Name of the Secret with the Grafana admin user and password, which the hook Job uses to create the service account. Empty: the admin Secret of the grafana sub-chart (or `grafana.admin.existingSecret` when that is set). |
+| grafana-mcp-infrahub.tokenJob.containerSecurityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Container-level security context of the Job. |
+| grafana-mcp-infrahub.tokenJob.image | object | `{"pullPolicy":"","repository":"grafana/grafana","tag":"11.1.5"}` | Image of the hook Job. It needs curl, sed, grep and base64: the Grafana image has them. |
+| grafana-mcp-infrahub.tokenJob.resources | object | `{}` | Resources of the Job. |
+| grafana-mcp-infrahub.tokenJob.securityContext | object | `{"fsGroup":472,"runAsGroup":472,"runAsNonRoot":true,"runAsUser":472}` | Pod-level security context of the Job pod. |
 | grafana-mcp.allowedHosts | object | `{"extra":["localhost:8100","127.0.0.1:8100"]}` | Host header values that the server accepts, besides the loopback addresses and the names of the Service. A client that uses another address, such as `kubectl port-forward svc/<name> 8100:8000`, needs its host and port here. |
 | grafana-mcp.containerSecurityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true,"runAsGroup":999,"runAsNonRoot":true,"runAsUser":1000,"seccompProfile":{"type":"RuntimeDefault"}}` | Container-level security context. |
 | grafana-mcp.disableWrite | bool | `true` |  |

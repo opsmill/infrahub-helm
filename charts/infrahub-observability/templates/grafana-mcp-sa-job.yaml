@@ -1,4 +1,4 @@
-{{- $setup := index .Values "grafana-mcp-setup" }}
+{{- $setup := index .Values "grafana-mcp-infrahub" }}
 {{- if $setup.enabled }}
 {{- include "infrahub-observability.grafanaMcpValidate" . }}
 {{- $name := include "infrahub-observability.grafanaMcpFullname" . }}

@@ -31,7 +31,7 @@ The stack includes: Grafana Alloy, Loki, Tempo, Prometheus, Grafana, and the Pre
    - Prometheus remote-write:  {{ include "infrahub-observability.prometheusRemoteWriteUrl" . }}
    - Loki push API:            {{ include "infrahub-observability.lokiPushUrl" . }}
 
-{{- if index .Values "grafana-mcp-setup" "enabled" }}
+{{- if index .Values "grafana-mcp-infrahub" "enabled" }}
 
 4. Connect an AI assistant to the Grafana MCP server
 
