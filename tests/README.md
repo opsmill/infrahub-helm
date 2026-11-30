@@ -213,3 +213,45 @@ different Neo4j versions.
 The upgrade runs on a small store, with checks between the steps rather than
 traffic during each restart. It does not test a rollback, a Neo4j image that the
 chart does not pin, or an upgrade of Infrahub, Prefect or the other services.
+
+### Telemetry report of the HA deployment
+
+`test_infrahub_ha_telemetry.py` (markers `ha` and `ha_telemetry`) checks the
+anonymous telemetry report that Infrahub sends from the distributed Enterprise
+layout above. It was added to check
+[opsmill/infrahub#11757](https://github.com/opsmill/infrahub/pull/11757) and is
+not meant to be merged. When a run selects it, the whole HA deployment of that run
+changes:
+
+- The API servers, the task workers and the Prefect servers run an Infrahub
+  Enterprise image that `scripts/build-infrahub-image.sh --enterprise` builds
+  from the commit in `tests/helpers/telemetry.py` (`TELEMETRY_REF`) and imports
+  into the three nodes. `INFRAHUB_TELEMETRY_REF` picks another ref of
+  opsmill/infrahub, `INFRAHUB_SOURCE_DIR` reads it from a local checkout, and
+  `INFRAHUB_TELEMETRY_IMAGE` uses an image that exists locally instead.
+- Every Infrahub container gets `INFRAHUB_TELEMETRY_OPTOUT=false` and
+  `INFRAHUB_TELEMETRY_ENDPOINT` set to a capture service in the namespace, which
+  stores each POST body. Before anything is installed, the fixture renders the
+  chart and stops unless every container of the image has that endpoint: the
+  OpsMill endpoint blocks an IP address for an hour after more than one request
+  a minute.
+- The API servers are limited to 1.5 CPUs and 3 GiB, the task workers to 2 CPUs
+  and 4 GiB, so that the report reads the limits from the cgroup files. The Neo4j
+  members keep requests without limits, so the report gives the node's figures.
+
+The test loads the schema of the car-dealership repository of the Infrahub
+backend tests, imports that repository from a git server in the namespace, runs
+an artifact generation, a generator, a Python and a Jinja2 transform through the
+REST API and a proposed change, then runs
+`prefect deployment run anonymous_telemetry_send/anonymous_telemetry_send` in a
+task-worker pod. It compares the captured report with the pod settings, GraphQL
+on `main` and the Prefect API, and prints each comparison as a `TELEMETRY-CHECK`
+line and the report as a `TELEMETRY-REPORT` line. `activity_24h` covers the
+previous UTC day, so it must be empty on a fresh cluster; the run counts and the
+started validators of today are read with `gather_workflow_runs` and
+`count_started_validators` of the image inside a task-worker pod.
+
+```bash
+uv run pytest -v -s -m "ha and not ha_upgrade" tests/e2e   # all HA tests, telemetry included
+uv run pytest -v -s -m ha_telemetry tests/e2e              # only the telemetry test
+```

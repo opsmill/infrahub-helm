@@ -1,0 +1,195 @@
+# Services for the telemetry test of the HA deployment.
+#
+# Rendered with string.Template: ${image} is the Infrahub image under test,
+# which ships Python, git and the car-dealership repository of the Infrahub
+# backend tests. Every other dollar sign would have to be escaped, so the file
+# deliberately uses none.
+#
+# - telemetry-capture stores the body of every POST and answers 200. The
+#   Infrahub pods send their telemetry report to it instead of the OpsMill
+#   endpoint. GET /captured returns what it stored.
+# - git-server serves the car-dealership repository as static files: git's
+#   "dumb" HTTP protocol needs nothing more for the clone and fetch of a
+#   read-only repository.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: telemetry-capture
+data:
+  capture.py: |
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    CAPTURED = []
+    LOCK = threading.Lock()
+
+
+    class Handler(BaseHTTPRequestHandler):
+        def _answer(self, status, body):
+            payload = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(length).decode("utf-8", "replace")
+            with LOCK:
+                CAPTURED.append(
+                    {
+                        "path": self.path,
+                        "content_type": self.headers.get("Content-Type"),
+                        "user_agent": self.headers.get("User-Agent"),
+                        "body": body,
+                    }
+                )
+            print(f"captured a POST on {self.path} of {length} bytes", flush=True)
+            self._answer(200, {"status": "ok"})
+
+        def do_GET(self):
+            if self.path == "/captured":
+                with LOCK:
+                    self._answer(200, list(CAPTURED))
+            elif self.path == "/healthz":
+                self._answer(200, {"status": "ok"})
+            else:
+                self._answer(404, {"status": "not found"})
+
+        def log_message(self, format, *args):
+            pass
+
+
+    ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: telemetry-capture
+  labels:
+    app: telemetry-capture
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: telemetry-capture
+  template:
+    metadata:
+      labels:
+        app: telemetry-capture
+    spec:
+      containers:
+        - name: capture
+          image: ${image}
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-u", "/capture/capture.py"]
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 2
+            failureThreshold: 60
+          volumeMounts:
+            - name: script
+              mountPath: /capture
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: telemetry-capture
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: telemetry-capture
+  labels:
+    app: telemetry-capture
+spec:
+  selector:
+    app: telemetry-capture
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: git-server
+  labels:
+    app: git-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: git-server
+  template:
+    metadata:
+      labels:
+        app: git-server
+    spec:
+      initContainers:
+        # A bare repository with one commit of the car-dealership repository, with
+        # the files the dumb HTTP protocol reads (info/refs, objects/info/packs).
+        - name: seed-repository
+          image: ${image}
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              cp -r /source/community/backend/tests/fixtures/repos/car-dealership/initial__main /tmp/seed
+              cd /tmp/seed
+              git init -q -b main
+              git add -A
+              git -c user.name=e2e -c user.email=e2e@example.com commit -qm 'car-dealership'
+              git clone -q --bare /tmp/seed /srv/git/car-dealership.git
+              git -C /srv/git/car-dealership.git repack -a -d -q
+              git -C /srv/git/car-dealership.git update-server-info
+          env:
+            - name: HOME
+              value: /tmp
+          volumeMounts:
+            - name: repositories
+              mountPath: /srv/git
+      containers:
+        - name: http
+          image: ${image}
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "http.server", "8080", "--directory", "/srv/git"]
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /car-dealership.git/info/refs
+              port: 8080
+            periodSeconds: 2
+            failureThreshold: 60
+          volumeMounts:
+            - name: repositories
+              mountPath: /srv/git
+              readOnly: true
+      volumes:
+        - name: repositories
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: git-server
+  labels:
+    app: git-server
+spec:
+  selector:
+    app: git-server
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

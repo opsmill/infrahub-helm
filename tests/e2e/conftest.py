@@ -35,6 +35,12 @@ from tests.helpers.ha import (
     wait_for_topology,
 )
 from tests.helpers.ha import NAMESPACE as HA_NAMESPACE
+from tests.helpers.telemetry import (
+    TELEMETRY_REF,
+    capture_url,
+    check_rendered_telemetry,
+    telemetry_values,
+)
 from tests.helpers.tls import (
     create_certificate_authority,
     issue_server_certificate,
@@ -450,8 +456,142 @@ def neo4j_values(tmp_path_factory) -> list[Path]:
     return [FIXTURES_DIR / "neo4j-ha-values.yaml", override_file]
 
 
+def build_telemetry_image() -> str:
+    """Build the Infrahub Enterprise image that carries the telemetry pull request, and return its reference.
+
+    INFRAHUB_TELEMETRY_REF picks another ref of opsmill/infrahub, and
+    INFRAHUB_SOURCE_DIR reads it from a local checkout instead of fetching it.
+    """
+    ref = os.environ.get("INFRAHUB_TELEMETRY_REF") or TELEMETRY_REF
+    tag = "telemetry-" + "".join(char if char.isalnum() or char in "_.-" else "-" for char in ref)[:60]
+    command = [
+        str(REPO_ROOT / "scripts" / "build-infrahub-image.sh"),
+        "--enterprise",
+        "--ref",
+        ref,
+        "--tag",
+        tag,
+    ]
+    source_dir = os.environ.get("INFRAHUB_SOURCE_DIR")
+    if source_dir:
+        command.extend(["--source", source_dir])
+    result = subprocess.run(command, stdout=subprocess.PIPE, text=True, check=True)
+    image = result.stdout.strip()
+    if not image:
+        raise AssertionError(f"{' '.join(command)} printed no image reference")
+    return image
+
+
+def vcluster_node_containers(cluster_name: str) -> list[str]:
+    """Return the Docker containers that run the Kubernetes nodes of a vcluster.
+
+    The Docker driver runs every node, the control plane included, as a container
+    whose name holds the cluster name. A node container runs containerd, so `ctr`
+    answers in it; the load balancer container does not.
+    """
+    names = subprocess.run(
+        ["docker", "ps", "--format", "{{.Names}}", "--filter", f"name={cluster_name}"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    nodes = [
+        name
+        for name in names
+        if subprocess.run(
+            ["docker", "exec", name, "ctr", "-n", "k8s.io", "version"], capture_output=True
+        ).returncode
+        == 0
+    ]
+    print(f"Containers of vcluster {cluster_name}: {names}; nodes: {nodes}")
+    return nodes
+
+
+def import_image_into_nodes(image: str, cluster_name: str, expected_nodes: int) -> None:
+    """Hand a locally built image to the containerd of every node of the vcluster.
+
+    Nothing can pull the image from a registry, and a pod can land on any node.
+    """
+    nodes = vcluster_node_containers(cluster_name)
+    if len(nodes) != expected_nodes:
+        raise AssertionError(f"Expected {expected_nodes} node containers for {cluster_name}, found {nodes}")
+    for node in nodes:
+        save = subprocess.Popen(["docker", "save", image], stdout=subprocess.PIPE)
+        try:
+            subprocess.run(
+                ["docker", "exec", "-i", node, "ctr", "-n", "k8s.io", "images", "import", "-"],
+                stdin=save.stdout,
+                stdout=subprocess.DEVNULL,
+                check=True,
+            )
+        finally:
+            if save.stdout:
+                save.stdout.close()
+            save.wait()
+        if save.returncode != 0:
+            raise AssertionError(f"docker save {image} failed with {save.returncode}")
+        print(f"Imported {image} into {node}")
+
+
 @pytest.fixture(scope="session")
-def install_infrahub_ha(vcluster, staged_charts, neo4j_values, request, tmp_path_factory):
+def ha_telemetry(vcluster, request) -> dict | None:
+    """The image and the report endpoint of the telemetry test, when the run selects it.
+
+    The HA deployment is shared by every HA test of a run, so when the telemetry test
+    is selected, the whole deployment runs the image built from the telemetry pull
+    request and sends its report to the capture service. INFRAHUB_TELEMETRY_IMAGE
+    uses an image that already exists locally instead of building one.
+    """
+    if not any(item.get_closest_marker("ha_telemetry") for item in request.session.items):
+        return None
+    image = os.environ.get("INFRAHUB_TELEMETRY_IMAGE") or build_telemetry_image()
+    inspect = subprocess.run(
+        [
+            "docker",
+            "image",
+            "inspect",
+            "--format",
+            '{{index .Config.Labels "org.opencontainers.image.revision"}}',
+            image,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    print(f"Telemetry test image {image}, built from opsmill/infrahub commit {inspect.stdout.strip()}")
+    import_image_into_nodes(image, vcluster["cluster_name"], expected_nodes=3)
+    return {
+        "image": image,
+        "commit": inspect.stdout.strip(),
+        "endpoint": capture_url(HA_NAMESPACE),
+    }
+
+
+def deploy_telemetry_helpers(kubeconfig: str, image: str) -> None:
+    """Start the capture service and the git server of the telemetry test, and wait for them."""
+    template = Template((FIXTURES_DIR / "telemetry-helpers.yaml").read_text())
+    kubectl(kubeconfig, "apply", "-f", "-", input=template.substitute(image=image))
+    kubectl(
+        kubeconfig,
+        "rollout",
+        "status",
+        "deployment/telemetry-capture",
+        "deployment/git-server",
+        "--timeout=300s",
+    )
+
+
+def render_chart(chart: Path, release: str, namespace: str, values_files: list[Path]) -> str:
+    command = ["helm", "template", release, str(chart), "-n", namespace]
+    for values_file in values_files:
+        command.extend(["-f", str(values_file)])
+    return subprocess.run(command, capture_output=True, text=True, check=True).stdout
+
+
+@pytest.fixture(scope="session")
+def install_infrahub_ha(
+    vcluster, staged_charts, neo4j_values, ha_telemetry, request, tmp_path_factory
+):
     """Return a coroutine that installs the HA deployment from a given Neo4j chart.
 
     The namespace and the release names are fixed, so a pytest run can hold only
@@ -510,6 +650,35 @@ def install_infrahub_ha(vcluster, staged_charts, neo4j_values, request, tmp_path
             ),
         )
 
+        values_files = [
+            FIXTURES_DIR / "infrahub-enterprise-values.yaml",
+            FIXTURES_DIR / "infrahub-ha-values.yaml",
+            enterprise_override_file,
+        ]
+        if ha_telemetry:
+            deploy_telemetry_helpers(kubeconfig, ha_telemetry["image"])
+            telemetry_file = tmp_path_factory.mktemp("ha-values") / "telemetry.yaml"
+            telemetry_file.write_text(
+                yaml.safe_dump(telemetry_values(ha_telemetry["image"], ha_telemetry["endpoint"]))
+            )
+            values_files.append(telemetry_file)
+            # The OpsMill endpoint blocks an address for an hour after more than one
+            # report a minute, so no Infrahub pod starts unless it reports to the
+            # capture service.
+            containers = check_rendered_telemetry(
+                render_chart(
+                    staged_charts["infrahub-enterprise"], "infrahub-ha", HA_NAMESPACE, values_files
+                ),
+                image=ha_telemetry["image"],
+                endpoint=ha_telemetry["endpoint"],
+            )
+            for container in containers:
+                print(
+                    f"Rendered {container.workload} container {container.container}: "
+                    f"INFRAHUB_TELEMETRY_ENDPOINT={container.env['INFRAHUB_TELEMETRY_ENDPOINT']} "
+                    f"INFRAHUB_TELEMETRY_OPTOUT={container.env['INFRAHUB_TELEMETRY_OPTOUT']}"
+                )
+
         print(f"Installing the Neo4j members from {neo4j_chart.name}")
         # All members must be installed before waiting: each needs a quorum to start.
         for member in MEMBERS:
@@ -522,11 +691,7 @@ def install_infrahub_ha(vcluster, staged_charts, neo4j_values, request, tmp_path
             chart_path=staged_charts["infrahub-enterprise"],
             namespace=HA_NAMESPACE,
             kubeconfig=kubeconfig,
-            values_files=[
-                FIXTURES_DIR / "infrahub-enterprise-values.yaml",
-                FIXTURES_DIR / "infrahub-ha-values.yaml",
-                enterprise_override_file,
-            ],
+            values_files=values_files,
         )
         for selector in REPLICATED_SERVICES:
             kubectl(
