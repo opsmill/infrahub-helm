@@ -51,8 +51,6 @@ infrahub:
   infrahubServer:
     podSecurityContext: null
     infrahubServer:
-      env:
-        HOME: /home/infrahub
       extraVolumes: &infrahubVolumes
         - name: home
           emptyDir: {}
@@ -72,7 +70,6 @@ infrahub:
     podSecurityContext: null
     infrahubTaskWorker:
       env:
-        HOME: /home/infrahub
         INFRAHUB_GIT_GLOBAL_CONFIG_FILE: /home/infrahub/.gitconfig
       extraVolumes: *infrahubVolumes
       extraVolumeMounts: *infrahubVolumeMounts
