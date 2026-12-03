@@ -118,6 +118,27 @@ Define default env variables if required.
 {{- end }}
 {{- end }}
 
+{{/*
+Environment variable that carries the acceptance of the Infrahub license
+agreement, set from .Values.licenseAgreement. Infrahub Enterprise refuses to
+start without an accepted value; Infrahub Community ignores the variable.
+The variable name lives only in this template, because it is not final.
+
+Nothing is emitted when the value is empty, or when the container's own `env`
+map (passed as "env") already sets the variable, so the list never holds the
+same name twice.
+
+Usage: include "infrahub-helm.licenseAgreementEnv" (dict "root" . "env" <container env map>)
+*/}}
+{{- define "infrahub-helm.licenseAgreementEnv" -}}
+{{- $name := "INFRAHUB_LICENSE_AGREEMENT" -}}
+{{- $value := .root.Values.licenseAgreement -}}
+{{- if and $value (not (hasKey (.env | default dict) $name)) }}
+- name: {{ $name }}
+  value: {{ $value | toString | quote }}
+{{- end }}
+{{- end }}
+
 {{- define "infrahub-helm.emma.defaultEnv" -}}
 {{- if not .Values.emma.env.INFRAHUB_ADDRESS }}
 - name: INFRAHUB_ADDRESS

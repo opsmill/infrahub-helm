@@ -1,0 +1,1 @@
+Added the `licenseAgreement` value, which accepts the Infrahub license agreement at https://opsmill.com/legal. When it is not empty, the chart passes it to the API server, the task workers and the upgrade job. Infrahub Enterprise 1.13 starts only with `eval` or `yes`. Infrahub Community ignores the value, and the chart renders the same as before while it is empty.

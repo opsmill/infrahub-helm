@@ -187,6 +187,7 @@ The chart offers the ability to configure persistence for the database and other
 | infrahubTaskWorker.revisionHistoryLimit | int | `10` | Revision history limit for the task worker Deployment |
 | infrahubTaskWorker.tolerations | list | `[]` | Tolerations for the task worker pods |
 | infrahubTaskWorker.topologySpreadConstraints | list | `[]` | Topology spread constraints for the task worker pods |
+| licenseAgreement | string | `""` | Acceptance of the Infrahub license agreement at https://opsmill.com/legal. When it is not empty, the chart passes it to the API server, the task workers and the upgrade job as the license agreement environment variable of Infrahub. Infrahub Enterprise starts only with `eval` (to evaluate it) or `yes` (an organization with a contract with OpsMill). Infrahub Community ignores it, so leave it empty. When `env` of the API server or of the task workers already sets the variable, the chart does not set it a second time on that container. |
 | neo4j.config."dbms.security.auth_minimum_password_length" | string | `"4"` |  |
 | neo4j.config."dbms.security.procedures.unrestricted" | string | `"apoc.*"` |  |
 | neo4j.enabled | bool | `true` |  |
@@ -208,7 +209,7 @@ The chart offers the ability to configure persistence for the database and other
 | neo4j.volumes.data.mode | string | `"volume"` |  |
 | neo4j.volumes.data.volume.emptyDir | object | `{}` |  |
 | prefect-server.enabled | bool | `true` |  |
-| prefect-server.global.prefect.image.prefectTag | string | `"1.11.4"` |  |
+| prefect-server.global.prefect.image.prefectTag | string | `"1.12.1"` |  |
 | prefect-server.global.prefect.image.repository | string | `"registry.opsmill.io/opsmill/infrahub"` |  |
 | prefect-server.postgresql.enabled | bool | `true` |  |
 | prefect-server.postgresql.image.repository | string | `"bitnamilegacy/postgresql"` |  |
