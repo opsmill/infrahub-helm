@@ -36,11 +36,11 @@ the pods receive.
 {{- $value := .Values.infrahub.licenseAgreement }}
 {{- $accepted := list "eval" "yes" }}
 {{- if not (and (kindIs "string" $value) (has $value $accepted)) }}
-  {{- $problem := "is empty" }}
-  {{- if kindIs "bool" $value }}
+  {{- $problem := "has a value that is not accepted" }}
+  {{- if and (kindIs "bool" $value) $value }}
     {{- $problem = "is a boolean: YAML reads an unquoted yes as true, so quote it as \"yes\"" }}
-  {{- else if $value }}
-    {{- $problem = "has a value that is not accepted" }}
+  {{- else if or (kindIs "invalid" $value) (eq (toString $value) "") }}
+    {{- $problem = "is empty" }}
   {{- end }}
   {{- fail (printf "infrahub.licenseAgreement %s. To accept the Infrahub license agreement at https://opsmill.com/legal, set infrahub.licenseAgreement to \"eval\" to evaluate Infrahub Enterprise. An organization with a contract with OpsMill sets the value that OpsMill gave it." $problem) }}
 {{- end }}

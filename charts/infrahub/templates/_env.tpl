@@ -125,15 +125,20 @@ start without an accepted value; Infrahub Community ignores the variable.
 The variable name lives only in this template, because it is not final.
 
 Nothing is emitted when the value is empty, or when the container's own `env`
-map (passed as "env") already sets the variable, so the list never holds the
-same name twice.
+map (passed as "env") already sets the variable to the same value, so the list
+never holds the same name twice. When that map sets it to another value, the
+render fails: otherwise the pods would receive a value that no check has read.
 
-Usage: include "infrahub-helm.licenseAgreementEnv" (dict "root" . "env" <container env map>)
+Usage: include "infrahub-helm.licenseAgreementEnv" (dict "root" . "env" <container env map> "envKey" <path of that map>)
 */}}
 {{- define "infrahub-helm.licenseAgreementEnv" -}}
 {{- $name := "INFRAHUB_LICENSE_AGREEMENT" -}}
 {{- $value := .root.Values.licenseAgreement -}}
-{{- if and $value (not (hasKey (.env | default dict) $name)) }}
+{{- $env := .env | default dict -}}
+{{- if and $value (hasKey $env $name) (ne (toString (get $env $name)) (toString $value)) }}
+{{- fail (printf "licenseAgreement and %s.%s set different values. Remove %s from %s and set only licenseAgreement." .envKey $name $name .envKey) }}
+{{- end }}
+{{- if and $value (not (hasKey $env $name)) }}
 - name: {{ $name }}
   value: {{ $value | toString | quote }}
 {{- end }}
