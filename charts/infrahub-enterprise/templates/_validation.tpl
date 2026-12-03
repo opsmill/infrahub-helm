@@ -42,6 +42,6 @@ the pods receive.
   {{- else if $value }}
     {{- $problem = "has a value that is not accepted" }}
   {{- end }}
-  {{- fail (printf "infrahub.licenseAgreement %s. To accept the Infrahub license agreement at https://opsmill.com/legal, set infrahub.licenseAgreement to \"eval\" to evaluate Infrahub Enterprise, or to \"yes\" if your organization has a contract with OpsMill." $problem) }}
+  {{- fail (printf "infrahub.licenseAgreement %s. To accept the Infrahub license agreement at https://opsmill.com/legal, set infrahub.licenseAgreement to \"eval\" to evaluate Infrahub Enterprise. An organization with a contract with OpsMill sets the value that OpsMill gave it." $problem) }}
 {{- end }}
 {{- end -}}
