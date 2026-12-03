@@ -1,6 +1,8 @@
 # yamllint disable rule:line-length
 ---
 infrahub:
+  # -- Acceptance of the Infrahub license agreement at https://opsmill.com/legal: `"eval"` to evaluate Infrahub Enterprise, or `"yes"` for an organization with a contract with OpsMill. Quote the value. Helm refuses to install, upgrade or render the chart until it is one of these two values. Set it here even when you pass environment variables through `envFromExistingSecrets`: the chart cannot read a Secret, and the value set here takes precedence over a Secret on the API server, the task workers and the upgrade job.
+  licenseAgreement: ""
   global:
     kubernetesClusterDomain: cluster.local
     infrahubRepository: opsmill/infrahub-enterprise

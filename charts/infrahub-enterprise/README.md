@@ -28,21 +28,25 @@ The `envFromExistingSecret` parameter is available to pass environment variables
 
 ## Installing the Chart
 
+Before you install Infrahub Enterprise, read the Infrahub license agreement at https://opsmill.com/legal. To accept it, set `infrahub.licenseAgreement` to `"eval"` to evaluate Infrahub Enterprise, or to `"yes"` if your organization has a contract with OpsMill. Helm refuses to install, upgrade or render the chart until the value is one of these two. The chart passes the value to the Infrahub API server, the task workers and the upgrade job. Set it in the chart values even when you pass other environment variables through `envFromExistingSecrets`: the chart cannot read a Secret to check it.
+
 Unless `infrahub.neo4j.enabled` is false, the chart installs a Neo4j Enterprise database. Before you install it, read the Neo4j Enterprise license terms at https://neo4j.com/terms/licensing/. To confirm that you accept them, set `infrahub.neo4j.neo4j.acceptLicenseAgreement` to `"yes"`. Helm refuses to install, upgrade or render the chart until you set it.
 
 To install the chart with the release name `infrahub`:
 
 ```sh
 helm install infrahub path/to/infrahub/chart \
+  --set infrahub.licenseAgreement=eval \
   --set infrahub.neo4j.neo4j.acceptLicenseAgreement=yes
 ```
 
 ## Upgrading the Chart
 
-To upgrade the chart to a new version, pass the same values as for the install, including the Neo4j license value:
+To upgrade the chart to a new version, pass the same values as for the install, including the Infrahub and Neo4j license values:
 
 ```sh
 helm upgrade infrahub path/to/infrahub/chart \
+  --set infrahub.licenseAgreement=eval \
   --set infrahub.neo4j.neo4j.acceptLicenseAgreement=yes
 ```
 
@@ -65,6 +69,7 @@ The chart pins a uid/gid on most pods (1000 for Infrahub and Prefect, 7474 for N
 ```sh
 helm install infrahub-enterprise path/to/infrahub-enterprise/chart \
   -f values.medium.yaml -f values.openshift.yaml \
+  --set infrahub.licenseAgreement=eval \
   --set infrahub.neo4j.neo4j.acceptLicenseAgreement=yes
 ```
 
@@ -76,7 +81,7 @@ Use the overlay only on a cluster that assigns a uid of its own. Plain Kubernete
 
 | Repository | Name | Version |
 |------------|------|---------|
-| oci://registry.opsmill.io/opsmill/chart | infrahub | 4.37.0 |
+| oci://registry.opsmill.io/opsmill/chart | infrahub | 4.38.1 |
 
 ## Values
 
@@ -127,6 +132,7 @@ Use the overlay only on a cluster that assigns a uid of its own. Plain Kubernete
 | infrahub.infrahubTaskWorker.podSecurityContext.runAsGroup | int | `1000` |  |
 | infrahub.infrahubTaskWorker.podSecurityContext.runAsNonRoot | bool | `true` |  |
 | infrahub.infrahubTaskWorker.podSecurityContext.runAsUser | int | `1000` |  |
+| infrahub.licenseAgreement | string | `""` | Acceptance of the Infrahub license agreement at https://opsmill.com/legal: `"eval"` to evaluate Infrahub Enterprise, or `"yes"` for an organization with a contract with OpsMill. Quote the value. Helm refuses to install, upgrade or render the chart until it is one of these two values. Set it here even when you pass environment variables through `envFromExistingSecrets`: the chart cannot read a Secret, and the value set here takes precedence over a Secret on the API server, the task workers and the upgrade job. |
 | infrahub.neo4j.neo4j.acceptLicenseAgreement | string | `""` | Set to "yes" to accept the Neo4j Enterprise license terms at https://neo4j.com/terms/licensing/. When `infrahub.neo4j.enabled` is true, the Neo4j chart refuses to install, upgrade or render until you set it. Its error message names this value `neo4j.acceptLicenseAgreement`. |
 | infrahub.neo4j.neo4j.edition | string | `"enterprise"` |  |
 | infrahub.prefect-server.backgroundServices.command[0] | string | `"/usr/bin/tini"` |  |
