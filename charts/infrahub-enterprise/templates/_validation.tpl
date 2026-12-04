@@ -21,3 +21,27 @@
   {{- end }}
 {{- end -}}
 {{- end -}}
+{{/*
+Stops the render unless the team accepts the Infrahub license agreement with
+infrahub.licenseAgreement. Infrahub Enterprise also refuses to start without it,
+but a failed render stops `helm upgrade` before any pod is replaced, so the
+running version stays up.
+
+The check reads only the chart value. A template cannot read a Secret, so a
+license agreement passed through envFromExistingSecrets does not satisfy it.
+Kubernetes gives `env` precedence over `envFrom`, so the chart value is the one
+the pods receive.
+*/}}
+{{- define "infrahub.validateLicenseAgreement" -}}
+{{- $value := .Values.infrahub.licenseAgreement }}
+{{- $accepted := list "eval" "yes" }}
+{{- if not (and (kindIs "string" $value) (has $value $accepted)) }}
+  {{- $problem := "has a value that is not accepted" }}
+  {{- if and (kindIs "bool" $value) $value }}
+    {{- $problem = "is a boolean: YAML reads an unquoted yes as true, so quote it as \"yes\"" }}
+  {{- else if or (kindIs "invalid" $value) (eq (toString $value) "") }}
+    {{- $problem = "is empty" }}
+  {{- end }}
+  {{- fail (printf "infrahub.licenseAgreement %s. To accept the Infrahub license agreement at https://opsmill.com/legal, set infrahub.licenseAgreement to \"eval\" to evaluate Infrahub Enterprise. An organization with a contract with OpsMill sets the value that OpsMill gave it." $problem) }}
+{{- end }}
+{{- end -}}

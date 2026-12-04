@@ -1,6 +1,8 @@
 # yamllint disable rule:line-length
 ---
 infrahub:
+  # -- Acceptance of the Infrahub license agreement at https://opsmill.com/legal: set it to `"eval"` to evaluate Infrahub Enterprise. An organization with a contract with OpsMill sets the value that OpsMill gave it. Quote the value. Helm refuses to install, upgrade or render the chart until the value is accepted. Set it here even when you pass environment variables through `envFromExistingSecrets`: the chart cannot read a Secret, and the value set here takes precedence over a Secret on the API server, the task workers and the upgrade job.
+  licenseAgreement: ""
   global:
     kubernetesClusterDomain: cluster.local
     infrahubRepository: opsmill/infrahub-enterprise
@@ -63,7 +65,8 @@ infrahub:
   neo4j:
     neo4j:
       edition: "enterprise"
-      acceptLicenseAgreement: "yes"
+      # -- Accepts the Neo4j Enterprise license terms at https://neo4j.com/terms/licensing/. Set to "eval" to evaluate Neo4j Enterprise, or to "yes" if your organization has a Neo4j Enterprise license. When `infrahub.neo4j.enabled` is true, the Neo4j chart refuses to install, upgrade or render until you set it. Its error message names this value `neo4j.acceptLicenseAgreement`.
+      acceptLicenseAgreement: ""
   prefect-server:
     global:
       prefect:
