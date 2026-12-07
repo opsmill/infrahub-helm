@@ -9,7 +9,7 @@ infrahub:
 
   neo4j:
     neo4j:
-      acceptLicenseAgreement: "yes"
+      acceptLicenseAgreement: "eval"
 
   infrahub-backup:
     enabled: false
