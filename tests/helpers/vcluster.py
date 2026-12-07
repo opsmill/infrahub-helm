@@ -9,6 +9,12 @@ from collections.abc import Callable, Sequence
 # Two jobs on the same self-hosted runner host can choose the same free subnet
 # at the same moment, and the second one to create its network gets this error.
 SUBNET_TAKEN = "Pool overlaps with other one on this address space"
+# vCluster's answer when its node does not join within the time limit, as on a
+# busy runner host.
+NODE_NOT_JOINED = "Node couldn't join"
+# Errors of the runner host, not of the vCluster configuration: creating the
+# vCluster again can succeed.
+RETRYABLE_ERRORS = (SUBNET_TAKEN, NODE_NOT_JOINED)
 
 
 def create_vcluster(
@@ -19,11 +25,12 @@ def create_vcluster(
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
-    """Run ``create_cmd``, and run it again when Docker rejects the subnet.
+    """Run ``create_cmd``, and run it again after an error in ``RETRYABLE_ERRORS``.
 
     Before each new attempt, ``delete_cmd`` removes what the failed attempt
-    left, so the next one chooses a subnet again. Any other error, or the
-    subnet error on the last attempt, raises ``CalledProcessError``.
+    left, so the next one starts from nothing and chooses a subnet again. Any
+    other error, or a retryable error on the last attempt, raises
+    ``CalledProcessError``.
     """
     for attempt in range(1, attempts + 1):
         result = run(list(create_cmd), capture_output=True, text=True, check=False)
@@ -31,14 +38,15 @@ def create_vcluster(
         sys.stderr.write(result.stderr)
         if result.returncode == 0:
             return
-        subnet_taken = SUBNET_TAKEN in result.stdout + result.stderr
-        if not subnet_taken or attempt == attempts:
+        output = result.stdout + result.stderr
+        retryable = any(error in output for error in RETRYABLE_ERRORS)
+        if not retryable or attempt == attempts:
             raise subprocess.CalledProcessError(
                 result.returncode, list(create_cmd), result.stdout, result.stderr
             )
         sys.stderr.write(
-            f"The Docker subnet was taken (attempt {attempt} of {attempts}); "
-            "deleting the vCluster and creating it again.\n"
+            f"Creating the vCluster failed with a runner error (attempt {attempt} "
+            f"of {attempts}); deleting it and creating it again.\n"
         )
         run(list(delete_cmd), check=False)
         sleep(delay * attempt)

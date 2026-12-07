@@ -2,7 +2,7 @@ import subprocess
 
 import pytest
 
-from tests.helpers.vcluster import SUBNET_TAKEN, create_vcluster
+from tests.helpers.vcluster import NODE_NOT_JOINED, SUBNET_TAKEN, create_vcluster
 
 CREATE = ["vcluster", "create", "pytest-test"]
 DELETE = ["vcluster", "delete", "pytest-test"]
@@ -33,8 +33,12 @@ def test_creates_once_when_the_first_attempt_succeeds():
     assert run.calls == [CREATE]
 
 
-def test_deletes_and_creates_again_when_the_subnet_is_taken():
-    run = FakeRun([(1, TAKEN), (0, "")])
+NOT_JOINED = f"fatal failed to start vCluster standalone. {NODE_NOT_JOINED}: signal: killed:"
+
+
+@pytest.mark.parametrize("error", [TAKEN, NOT_JOINED], ids=["subnet-taken", "node-not-joined"])
+def test_deletes_and_creates_again_after_a_runner_error(error):
+    run = FakeRun([(1, error), (0, "")])
     delays: list[float] = []
     create_vcluster(CREATE, DELETE, delay=10, run=run, sleep=delays.append)
     assert run.calls == [CREATE, DELETE, CREATE]
