@@ -22,10 +22,14 @@
 {{- end -}}
 {{- end -}}
 {{/*
-Stops the render unless the team accepts the Infrahub license agreement with
-infrahub.licenseAgreement. Infrahub Enterprise also refuses to start without it,
-but a failed render stops `helm upgrade` before any pod is replaced, so the
-running version stays up.
+Stops the render while infrahub.licenseAgreement is empty or is not a string.
+A failed render stops `helm upgrade` before any pod is replaced, so the running
+version stays up.
+
+The check does not list the values that Infrahub accepts. Infrahub checks the
+value when the API servers and task workers start, and they do not start with a
+value it does not accept. So a value that a later Infrahub version accepts, such
+as a license key, needs no change to the chart.
 
 The check reads only the chart value. A template cannot read a Secret, so a
 license agreement passed through envFromExistingSecrets does not satisfy it.
@@ -34,14 +38,17 @@ the pods receive.
 */}}
 {{- define "infrahub.validateLicenseAgreement" -}}
 {{- $value := .Values.infrahub.licenseAgreement }}
-{{- $accepted := list "eval" "yes" }}
-{{- if not (and (kindIs "string" $value) (has $value $accepted)) }}
-  {{- $problem := "has a value that is not accepted" }}
-  {{- if and (kindIs "bool" $value) $value }}
-    {{- $problem = "is a boolean: YAML reads an unquoted yes as true, so quote it as \"yes\"" }}
-  {{- else if or (kindIs "invalid" $value) (eq (toString $value) "") }}
-    {{- $problem = "is empty" }}
-  {{- end }}
+{{- $problem := "" }}
+{{- if kindIs "bool" $value }}
+  {{- $problem = "is a boolean, because YAML reads some unquoted words as true or false. Quote the value" }}
+{{- else if kindIs "invalid" $value }}
+  {{- $problem = "is empty" }}
+{{- else if not (kindIs "string" $value) }}
+  {{- $problem = "is not a string. Quote the value" }}
+{{- else if eq (trim $value) "" }}
+  {{- $problem = "is empty" }}
+{{- end }}
+{{- if $problem }}
   {{- fail (printf "infrahub.licenseAgreement %s. To accept the Infrahub license agreement at https://opsmill.com/legal, set infrahub.licenseAgreement to \"eval\" to evaluate Infrahub Enterprise. An organization with a contract with OpsMill sets the value that OpsMill gave it." $problem) }}
 {{- end }}
 {{- end -}}

@@ -9,6 +9,9 @@ import yaml
 pytestmark = pytest.mark.enterprise
 
 LICENSE_ENV = "INFRAHUB_LICENSE_AGREEMENT"
+# The chart does not list the values that Infrahub accepts, so it passes any
+# non-empty string through, such as a value that OpsMill gives an organization.
+OTHER_VALUE = "value-from-opsmill"
 
 
 def _render_enterprise(chart: Path, values: str) -> subprocess.CompletedProcess[str]:
@@ -73,15 +76,13 @@ def _assert_license_environment(
         pytest.param(None, "is empty", id="omitted"),
         pytest.param("null", "is empty", id="null"),
         pytest.param('""', "is empty", id="empty"),
-        pytest.param('"no"', "has a value that is not accepted", id="quoted-no"),
-        pytest.param("no", "has a value that is not accepted", id="unquoted-no"),
+        pytest.param('"  "', "is empty", id="blank"),
+        pytest.param("no", "is a boolean", id="unquoted-no"),
         pytest.param("yes", "is a boolean", id="unquoted-yes"),
         pytest.param("true", "is a boolean", id="boolean"),
-        pytest.param("42", "has a value that is not accepted", id="number"),
-        pytest.param("[]", "has a value that is not accepted", id="list"),
-        pytest.param("{}", "has a value that is not accepted", id="map"),
-        pytest.param('"Eval"', "has a value that is not accepted", id="wrong-case"),
-        pytest.param('"eval "', "has a value that is not accepted", id="whitespace"),
+        pytest.param("42", "is not a string", id="number"),
+        pytest.param("[]", "is not a string", id="list"),
+        pytest.param("{}", "is not a string", id="map"),
     ],
 )
 def test_invalid_license_agreement_stops_rendering(
@@ -96,11 +97,11 @@ def test_invalid_license_agreement_stops_rendering(
     assert result.returncode != 0
     assert f"infrahub.licenseAgreement {problem}" in result.stderr
     assert result.stdout == ""
-    if problem == "is a boolean":
-        assert 'quote it as "yes"' in result.stderr
+    if problem in ("is a boolean", "is not a string"):
+        assert "Quote the value" in result.stderr
 
 
-@pytest.mark.parametrize("license_value", ["eval", "yes"])
+@pytest.mark.parametrize("license_value", ["eval", OTHER_VALUE])
 @pytest.mark.parametrize("upgrade_enabled", [False, True])
 def test_license_agreement_reaches_each_workload(
     staged_charts: dict[str, Path], license_value: str, upgrade_enabled: bool
@@ -123,7 +124,7 @@ def test_license_agreement_reaches_each_workload(
 @pytest.mark.parametrize("upgrade_enabled", [False, True])
 @pytest.mark.parametrize(
     ("license_value", "env_value"),
-    [("eval", "yes"), ("yes", "eval"), ("eval", ""), ("yes", "")],
+    [("eval", OTHER_VALUE), (OTHER_VALUE, "eval"), ("eval", ""), (OTHER_VALUE, "")],
 )
 def test_conflicting_license_environment_stops_rendering(
     staged_charts: dict[str, Path],
@@ -152,7 +153,7 @@ def test_conflicting_license_environment_stops_rendering(
     assert result.stdout == ""
 
 
-@pytest.mark.parametrize("license_value", ["eval", "yes"])
+@pytest.mark.parametrize("license_value", ["eval", OTHER_VALUE])
 def test_matching_container_environment_does_not_duplicate_license_agreement(
     staged_charts: dict[str, Path], license_value: str
 ) -> None:
