@@ -70,9 +70,6 @@ credentials:
 
 # -- Settings of the Sync processes
 settings:
-  # -- `INFRAHUB_SYNC_REQUIRE_APPROVAL`: when true, `apply` refuses a plan without a matching
-  # approval, and `sync` is refused
-  requireApproval: false
   # -- `INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS`
   runAdmissionTtlSeconds: 300
   # -- `INFRAHUB_SYNC_SESSION_IDLE_SECONDS`: the period without activity, in seconds, after

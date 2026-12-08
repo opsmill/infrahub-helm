@@ -270,9 +270,8 @@ kubectl -n infrahub-sync port-forward svc/infrahub-sync-api 8000:8000
 | serviceAccount.annotations | object | `{}` | Annotations to add to the ServiceAccount |
 | serviceAccount.create | bool | `true` | Create a ServiceAccount |
 | serviceAccount.name | string | `""` | Name of the ServiceAccount (generated if empty) |
-| settings | object | `{"prefectUiUrl":"","requireApproval":false,"runAdmissionTtlSeconds":300,"sessionIdleSeconds":"","workPool":"infrahub-sync","workerHeartbeatSeconds":10,"workerQuerySeconds":10}` | Settings of the Sync processes |
+| settings | object | `{"prefectUiUrl":"","runAdmissionTtlSeconds":300,"sessionIdleSeconds":"","workPool":"infrahub-sync","workerHeartbeatSeconds":10,"workerQuerySeconds":10}` | Settings of the Sync processes |
 | settings.prefectUiUrl | string | `""` | `INFRAHUB_SYNC_PREFECT_UI_URL`: the Prefect UI address that run responses link to. Empty turns the link off |
-| settings.requireApproval | bool | `false` | `INFRAHUB_SYNC_REQUIRE_APPROVAL`: when true, `apply` refuses a plan without a matching approval, and `sync` is refused |
 | settings.runAdmissionTtlSeconds | int | `300` | `INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS` |
 | settings.sessionIdleSeconds | string | `""` | `INFRAHUB_SYNC_SESSION_IDLE_SECONDS`: the period without activity, in seconds, after which a sign-in session of the Sync API ends. At least 60. Empty means the Sync API's default, 28800 |
 | settings.workPool | string | `"infrahub-sync"` | `INFRAHUB_SYNC_SERVICE_WORK_POOL` and the worker's `--pool` |

@@ -86,8 +86,6 @@ spec:
             - name: INFRAHUB_SYNC_SESSION_IDLE_SECONDS
               value: {{ . | toString | quote }}
             {{- end }}
-            - name: INFRAHUB_SYNC_REQUIRE_APPROVAL
-              value: {{ .Values.settings.requireApproval | toString | quote }}
             - name: PREFECT_WORKER_QUERY_SECONDS
               value: {{ .Values.settings.workerQuerySeconds | toString | quote }}
             {{- with .Values.settings.prefectUiUrl }}
