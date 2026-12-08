@@ -122,7 +122,8 @@ Define default env variables if required.
 Environment variable that carries the acceptance of the Infrahub license
 agreement, set from .Values.licenseAgreement. Infrahub Enterprise refuses to
 start without an accepted value; Infrahub Community ignores the variable.
-The variable name lives only in this template, because it is not final.
+The API server, the task workers and the upgrade job all include this
+template, so the variable name is defined once, here.
 
 Nothing is emitted when the value is empty, or when the container's own `env`
 map (passed as "env") already sets the variable to the same value, so the list
