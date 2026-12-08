@@ -1,0 +1,21 @@
+charts/infrahub-sync/README.md
+  s_f029e0e96f516c::t_02ff2f94afe0a9 273
+charts/infrahub-sync/changelog/+remove-plan-approval.removed.md
+  s_f029e0e96f516c::t_f95bde22edd45e 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8950958dab284dc7220fb199070ad36e05e85a3c",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <Kohler.benoit@bearchitek.com>"
+    }
+  }
+}
