@@ -2,8 +2,14 @@
 # The enterprise chart wraps the community chart as a dependency named
 # "infrahub", so all community overrides are nested under the `infrahub:` key.
 infrahub:
+  licenseAgreement: "eval"
+
   global:
     imagePullPolicy: IfNotPresent
+
+  neo4j:
+    neo4j:
+      acceptLicenseAgreement: "eval"
 
   infrahub-backup:
     enabled: false

@@ -15,6 +15,10 @@ Please refer to Helm's [documentation](https://helm.sh/docs/) to get started.
 $ helm install my-infrahub oci://registry.opsmill.io/opsmill/chart/infrahub
 ```
 
+The Infrahub Enterprise chart installs only after you accept the Infrahub license agreement at https://opsmill.com/legal and, unless `infrahub.neo4j.enabled` is false, the Neo4j Enterprise license terms at https://neo4j.com/terms/licensing/. To evaluate Infrahub Enterprise:
+
 ```bash
-$ helm install my-infrahub oci://registry.opsmill.io/opsmill/chart/infrahub-enterprise
+$ helm install my-infrahub oci://registry.opsmill.io/opsmill/chart/infrahub-enterprise \
+    --set infrahub.licenseAgreement=eval \
+    --set infrahub.neo4j.neo4j.acceptLicenseAgreement=eval
 ```

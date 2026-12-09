@@ -1,1 +1,2 @@
+{{- include "infrahub.validateLicenseAgreement" . }}
 {{- include "infrahub.validateConfigPreset" . }}

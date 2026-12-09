@@ -27,18 +27,26 @@ The `envFromExistingSecret` parameter is available to pass environment variables
 
 ## Installing the Chart
 
+Before you install Infrahub Enterprise, read the Infrahub license agreement at https://opsmill.com/legal. To accept it, set `infrahub.licenseAgreement` to `"eval"` to evaluate Infrahub Enterprise. An organization with a contract with OpsMill sets the value that OpsMill gave it. Helm refuses to install, upgrade or render the chart while the value is empty. Infrahub checks the value itself: the API servers and task workers do not start with a value that Infrahub does not accept. The chart passes the value to the Infrahub API server, the task workers and, when `infrahub.upgrade.enabled` is true, the upgrade job. Set it in the chart values even when you pass other environment variables through `envFromExistingSecrets`: the chart cannot read a Secret to check it.
+
+Unless `infrahub.neo4j.enabled` is false, the chart installs a Neo4j Enterprise database. Before you install it, read the Neo4j Enterprise license terms at https://neo4j.com/terms/licensing/. To confirm that you accept them, set `infrahub.neo4j.neo4j.acceptLicenseAgreement` to `"eval"` to evaluate Neo4j Enterprise, or to `"yes"` if your organization has a Neo4j Enterprise license. Helm refuses to install, upgrade or render the chart until you set it.
+
 To install the chart with the release name `infrahub`:
 
 ```sh
-helm install infrahub path/to/infrahub/chart
+helm install infrahub path/to/infrahub/chart \
+  --set infrahub.licenseAgreement=eval \
+  --set infrahub.neo4j.neo4j.acceptLicenseAgreement=eval
 ```
 
 ## Upgrading the Chart
 
-To upgrade the chart to a new version:
+To upgrade the chart to a new version, pass the same values as for the install, including the Infrahub and Neo4j license values that you set at install. If you replace a value that OpsMill or Neo4j gave your organization with `eval`, the upgraded installation runs as an evaluation.
 
 ```sh
-helm upgrade infrahub path/to/infrahub/chart
+helm upgrade infrahub path/to/infrahub/chart \
+  --set infrahub.licenseAgreement="<the value you accepted at install>" \
+  --set infrahub.neo4j.neo4j.acceptLicenseAgreement="<the value you accepted at install>"
 ```
 
 ## Uninstalling the Chart
@@ -59,7 +67,9 @@ The chart pins a uid/gid on most pods (1000 for Infrahub and Prefect, 7474 for N
 
 ```sh
 helm install infrahub-enterprise path/to/infrahub-enterprise/chart \
-  -f values.medium.yaml -f values.openshift.yaml
+  -f values.medium.yaml -f values.openshift.yaml \
+  --set infrahub.licenseAgreement=eval \
+  --set infrahub.neo4j.neo4j.acceptLicenseAgreement=eval
 ```
 
 Pass it as a values file. `--set <key>=null` is ignored by Helm 3, which keeps the chart default, and overriding a security context with `{}` never works on either Helm version because Helm merges maps. Helm 3 also prints a `cannot overwrite table with non table` warning for each cleared block; it is cosmetic, the block is still dropped.

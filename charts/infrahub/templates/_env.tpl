@@ -118,6 +118,41 @@ Define default env variables if required.
 {{- end }}
 {{- end }}
 
+{{/*
+Environment variable that carries the acceptance of the Infrahub license
+agreement, set from .Values.licenseAgreement. Infrahub Enterprise refuses to
+start without an accepted value; Infrahub Community ignores the variable.
+The API server, the task workers and the upgrade job all include this
+template, so the variable name is defined once, here.
+
+Nothing is emitted when the value is empty, or when the container's own `env`
+map (passed as "env") already sets the variable to the same value, so the list
+never holds the same name twice. When that map sets it to another value, the
+render fails: otherwise the pods would receive a value that no check has read.
+Infrahub reads its settings regardless of the case of the variable name, so the
+keys of that map are compared without case.
+
+Usage: include "infrahub-helm.licenseAgreementEnv" (dict "root" . "env" <container env map> "envKey" <path of that map>)
+*/}}
+{{- define "infrahub-helm.licenseAgreementEnv" -}}
+{{- $name := "INFRAHUB_LICENSE_AGREEMENT" -}}
+{{- $value := .root.Values.licenseAgreement -}}
+{{- $env := .env | default dict -}}
+{{- $found := false -}}
+{{- range $key := keys $env | sortAlpha }}
+{{- if eq (upper $key) $name }}
+{{- $found = true }}
+{{- if and $value (ne (toString (get $env $key)) (toString $value)) }}
+{{- fail (printf "licenseAgreement and %s.%s set different values. Remove %s from %s and set only licenseAgreement." $.envKey $key $key $.envKey) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if and $value (not $found) }}
+- name: {{ $name }}
+  value: {{ $value | toString | quote }}
+{{- end }}
+{{- end }}
+
 {{- define "infrahub-helm.emma.defaultEnv" -}}
 {{- if not .Values.emma.env.INFRAHUB_ADDRESS }}
 - name: INFRAHUB_ADDRESS

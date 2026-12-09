@@ -21,3 +21,34 @@
   {{- end }}
 {{- end -}}
 {{- end -}}
+{{/*
+Stops the render while infrahub.licenseAgreement is empty or is not a string.
+A failed render stops `helm upgrade` before any pod is replaced, so the running
+version stays up.
+
+The check does not list the values that Infrahub accepts. Infrahub checks the
+value when the API servers and task workers start, and they do not start with a
+value it does not accept. So a value that a later Infrahub version accepts, such
+as a license key, needs no change to the chart.
+
+The check reads only the chart value. A template cannot read a Secret, so a
+license agreement passed through envFromExistingSecrets does not satisfy it.
+Kubernetes gives `env` precedence over `envFrom`, so the chart value is the one
+the pods receive.
+*/}}
+{{- define "infrahub.validateLicenseAgreement" -}}
+{{- $value := .Values.infrahub.licenseAgreement }}
+{{- $problem := "" }}
+{{- if kindIs "bool" $value }}
+  {{- $problem = "is a boolean, because YAML reads some unquoted words as true or false. Quote the value" }}
+{{- else if kindIs "invalid" $value }}
+  {{- $problem = "is empty" }}
+{{- else if not (kindIs "string" $value) }}
+  {{- $problem = "is not a string. Quote the value" }}
+{{- else if eq (trim $value) "" }}
+  {{- $problem = "is empty" }}
+{{- end }}
+{{- if $problem }}
+  {{- fail (printf "infrahub.licenseAgreement %s. To accept the Infrahub license agreement at https://opsmill.com/legal, set infrahub.licenseAgreement to \"eval\" to evaluate Infrahub Enterprise. An organization with a contract with OpsMill sets the value that OpsMill gave it." $problem) }}
+{{- end }}
+{{- end -}}
