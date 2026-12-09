@@ -45,7 +45,7 @@ global:
 
 # -- Acceptance of the Infrahub license agreement at https://opsmill.com/legal. When it is not
 # empty, the chart passes it to the API server, the task workers and, when `upgrade.enabled` is
-# true, the upgrade job, as the license agreement environment variable of Infrahub. To evaluate
+# true, the upgrade job, as the `INFRAHUB_LICENSE_AGREEMENT` environment variable. To evaluate
 # Infrahub Enterprise, set it to `eval`. An organization with a contract with OpsMill sets the
 # value that OpsMill gave it. Infrahub Enterprise starts only with an accepted value. Infrahub
 # Community ignores it, so leave it empty. When `env` of the API server or of the task workers
