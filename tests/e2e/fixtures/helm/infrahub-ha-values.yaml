@@ -1,5 +1,5 @@
 # Overlay on infrahub-enterprise-values.yaml. Database members are separate releases.
-# This increment covers Neo4j HA, not Redis/PostgreSQL/RabbitMQ failover.
+# This increment covers Neo4j HA, not Redis/PostgreSQL failover.
 infrahub:
   neo4j:
     enabled: false
