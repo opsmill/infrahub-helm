@@ -42,12 +42,12 @@ helm install infrahub path/to/infrahub/chart \
 
 ## Upgrading the Chart
 
-To upgrade the chart to a new version, pass the same values as for the install, including the Infrahub and Neo4j license values:
+To upgrade the chart to a new version, pass the same values as for the install, including the Infrahub and Neo4j license values that you set at install. If you replace a value that OpsMill or Neo4j gave your organization with `eval`, the upgraded installation runs as an evaluation.
 
 ```sh
 helm upgrade infrahub path/to/infrahub/chart \
-  --set infrahub.licenseAgreement=eval \
-  --set infrahub.neo4j.neo4j.acceptLicenseAgreement=eval
+  --set infrahub.licenseAgreement="<the value you accepted at install>" \
+  --set infrahub.neo4j.neo4j.acceptLicenseAgreement="<the value you accepted at install>"
 ```
 
 ## Uninstalling the Chart
