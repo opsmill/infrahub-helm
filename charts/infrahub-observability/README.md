@@ -45,7 +45,7 @@ global:
 
 ## Dashboards & datasources
 
-The Grafana provisioning bundled into this chart — seven dashboards and the
+The Grafana provisioning bundled into this chart — six dashboards and the
 datasource definitions — is sourced from the [opsmill/infrahub
 repository](https://github.com/opsmill/infrahub) at the version recorded in
 `.upstream-source` and adapted for Kubernetes by `scripts/sync-upstream.sh`
