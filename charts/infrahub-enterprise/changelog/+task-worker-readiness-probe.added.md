@@ -1,0 +1,1 @@
+The task workers get a readiness probe from the `infrahub` chart: during `helm upgrade`, the running task workers keep working until a new task worker is ready, instead of being replaced by task workers that stop at startup. Configure it with `infrahub.infrahubTaskWorker.infrahubTaskWorker.readinessProbe`.

@@ -177,6 +177,7 @@ The chart offers the ability to configure persistence for the database and other
 | infrahubTaskWorker.infrahubTaskWorker.extraVolumes | list | `[]` | Extra volumes for the task worker pod |
 | infrahubTaskWorker.infrahubTaskWorker.imagePullPolicy | string | `"Always"` | Image pull policy for the task worker |
 | infrahubTaskWorker.infrahubTaskWorker.imageRegistry | string | `"registry.opsmill.io"` | Image registry to use for the task worker |
+| infrahubTaskWorker.infrahubTaskWorker.readinessProbe | object | `{"failureThreshold":3,"httpGet":{"path":"/health","port":8080,"scheme":"HTTP"},"initialDelaySeconds":10,"periodSeconds":5,"timeoutSeconds":5}` | Readiness probe of the task worker. It calls the health endpoint that the worker serves on port 8080 once it has started, so a new task worker that stops at startup never becomes ready, and a rolling update keeps the running task workers. The chart adds the probe only when `args` contain `--with-healthcheck`, which starts that endpoint. Change the port if `PREFECT_WORKER_WEBSERVER_PORT` is set. To remove the probe, set it to `null` in a values file. |
 | infrahubTaskWorker.infrahubTaskWorker.tty | bool | `false` | Whether to allocate a TTY for the task worker container |
 | infrahubTaskWorker.nodeSelector | object | `{}` | Node selector for the task worker pods |
 | infrahubTaskWorker.podLabels | object | `{"infrahub/service":"task-worker"}` | Pod labels for the task worker pods |

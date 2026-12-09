@@ -8,8 +8,8 @@ chart changed (see `.github/workflows/ci.yml`):
 
 | Chart                    | Marker          | What it checks |
 |--------------------------|-----------------|----------------|
-| `infrahub`               | `infrahub`      | Deploys the community chart; a `BuiltinTag` round-trips through the Infrahub SDK. |
-| `infrahub-enterprise`    | `enterprise`    | Same SDK check against the enterprise chart. |
+| `infrahub`               | `infrahub`      | Deploys the community chart; a `BuiltinTag` round-trips through the Infrahub SDK. Also checks the task worker readiness probe in rendered manifests. |
+| `infrahub-enterprise`    | `enterprise`    | Same SDK check against the enterprise chart, plus the task worker readiness probe in rendered manifests. |
 | `infrahub-backup`        | `backup`        | Seeds a tag, runs the backup Job to an S3 bucket served by Garage, deletes the tag, runs the restore Job, asserts the tag is back. The Jobs reach Garage over HTTPS with a certificate issued by a private CA that the test generates, and trust it through `extraEnv`, `extraVolumes` and `extraVolumeMounts`. A restore without these values must fail certificate verification. `test_infrahub_backup_external_neo4j.py` deploys Infrahub with `neo4j.enabled=false`, pointed at a Neo4j Enterprise server in the `neo4j-external` namespace. That server is installed from the Neo4j chart that the `infrahub` chart pins, so it runs the Neo4j version that Infrahub deploys. The backup Job must capture that database with the tools in its own container and create no Job and no Secret. The restore Job, with `externalDatabase.allowRestore`, must bring back the data from before the backup. |
 | `infrahub-observability` | `observability` | Deploys Infrahub + the stack together (tracing → Tempo, Alloy scraping Infrahub), drives API traffic, then asserts via Grafana that Infrahub metrics (Prometheus) and Infrahub traces (Tempo) are queryable. |
 | `infrahub-mcp`           | `mcp`           | Deploys Infrahub with the MCP sub-chart behind a shared ingress and drives it over the streamable-HTTP transport. |
@@ -38,6 +38,17 @@ uv run pytest -v                    tests/e2e   # everything
 
 Each run creates and tears down its own vcluster. On failure the suite dumps
 pod status and recent container logs for every namespace it deployed into.
+
+Run the readiness probe tests of the task worker without Docker, kubectl or a
+vcluster:
+
+```bash
+uv run pytest -v tests/e2e/test_task_worker_readiness_probe.py
+```
+
+They render the local charts with Helm and check that the task worker gets the
+probe by default and with changed settings, and gets none when its `args` do
+not contain `--with-healthcheck` or when the probe is set to `null`.
 
 Modules marked `manual` are never collected by CI (which selects chart markers)
 and are run on demand by path:
