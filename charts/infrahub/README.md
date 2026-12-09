@@ -177,7 +177,7 @@ The chart offers the ability to configure persistence for the database and other
 | infrahubTaskWorker.infrahubTaskWorker.extraVolumes | list | `[]` | Extra volumes for the task worker pod |
 | infrahubTaskWorker.infrahubTaskWorker.imagePullPolicy | string | `"Always"` | Image pull policy for the task worker |
 | infrahubTaskWorker.infrahubTaskWorker.imageRegistry | string | `"registry.opsmill.io"` | Image registry to use for the task worker |
-| infrahubTaskWorker.infrahubTaskWorker.readinessProbe | object | `{"failureThreshold":3,"httpGet":{"path":"/health","port":8080,"scheme":"HTTP"},"initialDelaySeconds":10,"periodSeconds":5,"timeoutSeconds":5}` | Readiness probe of the task worker. It calls the health endpoint that the worker serves on port 8080 once it has started, so a new task worker that stops at startup never becomes ready, and a rolling update keeps the running task workers. The chart adds the probe only when `args` contain `--with-healthcheck`, which starts that endpoint. Change the port if `PREFECT_WORKER_WEBSERVER_PORT` is set. To remove the probe, set it to `null` in a values file. |
+| infrahubTaskWorker.infrahubTaskWorker.readinessProbe | object | `{"failureThreshold":3,"initialDelaySeconds":10,"periodSeconds":5,"tcpSocket":{"port":8080},"timeoutSeconds":5}` | Readiness probe of the task worker. When `args` contain `--with-healthcheck`, the task worker listens on port 8080 only after its startup step, so a new task worker that stops at startup never becomes ready, and a rolling update keeps the running task workers. The chart adds the probe only when `args` contain `--with-healthcheck`. If you set `PREFECT_WORKER_WEBSERVER_PORT`, set `tcpSocket.port` to the same value. Helm merges the probe in your values with this one, so to use another check than `tcpSocket`, also set `tcpSocket` to `null`. To remove the probe, set it to `null` in a values file. |
 | infrahubTaskWorker.infrahubTaskWorker.tty | bool | `false` | Whether to allocate a TTY for the task worker container |
 | infrahubTaskWorker.nodeSelector | object | `{}` | Node selector for the task worker pods |
 | infrahubTaskWorker.podLabels | object | `{"infrahub/service":"task-worker"}` | Pod labels for the task worker pods |
@@ -186,6 +186,7 @@ The chart offers the ability to configure persistence for the database and other
 | infrahubTaskWorker.replicas | int | `2` | Number of replicas of the Infrahub Task Worker |
 | infrahubTaskWorker.resources | object | `{}` | Resources request and limit to apply for the task worker |
 | infrahubTaskWorker.revisionHistoryLimit | int | `10` | Revision history limit for the task worker Deployment |
+| infrahubTaskWorker.strategy | object | `{"rollingUpdate":{"maxUnavailable":0},"type":"RollingUpdate"}` | Update strategy of the task worker Deployment. With `maxUnavailable: 0`, Kubernetes removes a running task worker only after a new one is ready, whatever the number of replicas. Helm merges the strategy in your values with this one, so to use `Recreate`, also set `rollingUpdate` to `null`. |
 | infrahubTaskWorker.tolerations | list | `[]` | Tolerations for the task worker pods |
 | infrahubTaskWorker.topologySpreadConstraints | list | `[]` | Topology spread constraints for the task worker pods |
 | neo4j.config."dbms.security.auth_minimum_password_length" | string | `"4"` |  |
