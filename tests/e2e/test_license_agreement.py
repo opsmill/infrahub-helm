@@ -14,7 +14,16 @@ LICENSE_ENV = "INFRAHUB_LICENSE_AGREEMENT"
 OTHER_VALUE = "value-from-opsmill"
 
 
-def _render_enterprise(chart: Path, values: str) -> subprocess.CompletedProcess[str]:
+def _render_enterprise(
+    chart: Path, values: str, neo4j_acceptance: str | None = "eval"
+) -> subprocess.CompletedProcess[str]:
+    """Render the chart; with neo4j_acceptance None, the chart default stays."""
+    neo4j_args = []
+    if neo4j_acceptance is not None:
+        neo4j_args = [
+            "--set-string",
+            f"infrahub.neo4j.neo4j.acceptLicenseAgreement={neo4j_acceptance}",
+        ]
     return subprocess.run(
         [
             "helm",
@@ -22,8 +31,7 @@ def _render_enterprise(chart: Path, values: str) -> subprocess.CompletedProcess[
             "license-test",
             str(chart),
             "--is-upgrade",
-            "--set",
-            "infrahub.neo4j.neo4j.acceptLicenseAgreement=eval",
+            *neo4j_args,
             "--values",
             "-",
         ],
@@ -173,3 +181,61 @@ def test_matching_container_environment_does_not_duplicate_license_agreement(
     )
 
     _assert_license_environment(result, license_value, upgrade_enabled=True)
+
+
+@pytest.mark.parametrize("component", ["infrahubServer", "infrahubTaskWorker"])
+def test_conflicting_license_environment_in_another_case_stops_rendering(
+    staged_charts: dict[str, Path], component: str
+) -> None:
+    # Infrahub reads its settings regardless of the case of the variable name.
+    env_key = LICENSE_ENV.lower()
+    values = {
+        "infrahub": {
+            "licenseAgreement": "eval",
+            component: {component: {"env": {env_key: OTHER_VALUE}}},
+        }
+    }
+
+    result = _render_enterprise(
+        staged_charts["infrahub-enterprise"], yaml.safe_dump(values)
+    )
+
+    assert result.returncode != 0
+    assert (
+        f"licenseAgreement and {component}.{component}.env.{env_key} "
+        "set different values"
+    ) in result.stderr
+    assert result.stdout == ""
+
+
+def test_empty_neo4j_acceptance_stops_rendering(
+    staged_charts: dict[str, Path],
+) -> None:
+    values = {"infrahub": {"licenseAgreement": "eval"}}
+
+    result = _render_enterprise(
+        staged_charts["infrahub-enterprise"],
+        yaml.safe_dump(values),
+        neo4j_acceptance=None,
+    )
+
+    assert result.returncode != 0
+    assert "acceptLicenseAgreement" in result.stderr
+    assert result.stdout == ""
+
+
+def test_disabled_neo4j_needs_no_neo4j_acceptance(
+    staged_charts: dict[str, Path],
+) -> None:
+    values = {"infrahub": {"licenseAgreement": "eval", "neo4j": {"enabled": False}}}
+
+    result = _render_enterprise(
+        staged_charts["infrahub-enterprise"],
+        yaml.safe_dump(values),
+        neo4j_acceptance=None,
+    )
+
+    assert result.returncode == 0, result.stderr
+    # The Neo4j chart writes the acceptance into a ConfigMap when it renders.
+    assert "NEO4J_ACCEPT_LICENSE_AGREEMENT" not in result.stdout
+    _assert_license_environment(result, "eval", upgrade_enabled=False)

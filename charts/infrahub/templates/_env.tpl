@@ -129,6 +129,8 @@ Nothing is emitted when the value is empty, or when the container's own `env`
 map (passed as "env") already sets the variable to the same value, so the list
 never holds the same name twice. When that map sets it to another value, the
 render fails: otherwise the pods would receive a value that no check has read.
+Infrahub reads its settings regardless of the case of the variable name, so the
+keys of that map are compared without case.
 
 Usage: include "infrahub-helm.licenseAgreementEnv" (dict "root" . "env" <container env map> "envKey" <path of that map>)
 */}}
@@ -136,10 +138,16 @@ Usage: include "infrahub-helm.licenseAgreementEnv" (dict "root" . "env" <contain
 {{- $name := "INFRAHUB_LICENSE_AGREEMENT" -}}
 {{- $value := .root.Values.licenseAgreement -}}
 {{- $env := .env | default dict -}}
-{{- if and $value (hasKey $env $name) (ne (toString (get $env $name)) (toString $value)) }}
-{{- fail (printf "licenseAgreement and %s.%s set different values. Remove %s from %s and set only licenseAgreement." .envKey $name $name .envKey) }}
+{{- $found := false -}}
+{{- range $key := keys $env | sortAlpha }}
+{{- if eq (upper $key) $name }}
+{{- $found = true }}
+{{- if and $value (ne (toString (get $env $key)) (toString $value)) }}
+{{- fail (printf "licenseAgreement and %s.%s set different values. Remove %s from %s and set only licenseAgreement." $.envKey $key $key $.envKey) }}
 {{- end }}
-{{- if and $value (not (hasKey $env $name)) }}
+{{- end }}
+{{- end }}
+{{- if and $value (not $found) }}
 - name: {{ $name }}
   value: {{ $value | toString | quote }}
 {{- end }}

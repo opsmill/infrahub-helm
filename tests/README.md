@@ -46,9 +46,10 @@ uv run pytest -v tests/e2e/test_license_agreement.py
 ```
 
 These tests use Helm and the local charts with their dependencies downloaded.
-They check empty and unquoted license values, conflicting container settings,
-duplicate environment entries and propagation to the server, task worker and
-upgrade job.
+They check empty and unquoted license values, conflicting container settings
+in any letter case, duplicate environment entries, propagation to the server,
+task worker and upgrade job, and the Neo4j acceptance with Neo4j enabled and
+disabled.
 The `enterprise` marker includes them in the existing Enterprise CI job.
 
 Modules marked `manual` are never collected by CI (which selects chart markers)
