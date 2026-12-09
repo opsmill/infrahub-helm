@@ -25,15 +25,15 @@
 {{- /* The Prefect server comes from the upstream prefect-server chart, which reads only its own image tag, so infrahubImageFlavor does not reach it. */}}
 {{- define "infrahub.validateHardenedImage" -}}
 {{- $infrahub := .Values.infrahub }}
-{{- $flavor := dig "global" "infrahubImageFlavor" "" $infrahub }}
 {{- $prefect := index $infrahub "prefect-server" }}
-{{- if and (hasSuffix "hardened" $flavor) (ne (toString (dig "enabled" true $prefect)) "false") }}
-  {{- $version := dig "global" "infrahubTag" "" $infrahub | default .Chart.AppVersion }}
-  {{- $expected := printf "%s-hardened" $version }}
-  {{- $prefectTag := dig "global" "prefect" "image" "prefectTag" "" $prefect }}
-  {{- if not (has $prefectTag (list $expected (printf "%s-%s" $version $flavor))) }}
-    {{- $current := ternary "not set, so the Prefect server runs the Debian image" (printf "%q" $prefectTag) (eq $prefectTag "") }}
-    {{- fail (printf "Validation errors:\n- infrahub.global.infrahubImageFlavor is %q, so the Prefect server must run the hardened image of the same version: set infrahub.prefect-server.global.prefect.image.prefectTag to %q (it is %s)" $flavor $expected $current) }}
+{{- $flavor := dig "global" "infrahubImageFlavor" "" $infrahub }}
+{{- $base := dig "global" "infrahubTag" "" $infrahub | default .Chart.AppVersion }}
+{{- $serverTag := ternary (printf "%s-%s" $base $flavor) $base (ne $flavor "") }}
+{{- if and (hasSuffix "hardened" $serverTag) (ne (toString (dig "enabled" true $prefect)) "false") }}
+  {{- $expected := printf "%s-hardened" (trimSuffix "-hardened" $base) }}
+  {{- $prefectTag := toString (dig "global" "prefect" "image" "prefectTag" "" $prefect) }}
+  {{- if not (or (hasPrefix $expected $prefectTag) (hasPrefix $serverTag $prefectTag)) }}
+    {{- fail (printf "Validation errors:\n- the Infrahub server runs the hardened image tag %q, so the Prefect server must run the hardened image of the same version: set infrahub.prefect-server.global.prefect.image.prefectTag to %q (it is %q)" $serverTag $expected $prefectTag) }}
   {{- end }}
 {{- end -}}
 {{- end -}}

@@ -1,1 +1,0 @@
-Refuse to render when `infrahub.global.infrahubImageFlavor` selects the hardened image but `infrahub.prefect-server.global.prefect.image.prefectTag` is not the hardened tag of the same version. The Prefect server comes from the upstream `prefect-server` chart, which does not read `infrahubImageFlavor`, so without this value it ran the Debian image.
