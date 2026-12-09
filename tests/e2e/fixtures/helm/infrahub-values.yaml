@@ -57,20 +57,6 @@ prefect-server:
         failureThreshold: 120
       resourcesPreset: none
 
-rabbitmq:
-  startupProbe:
-    enabled: true
-    initialDelaySeconds: 1
-    periodSeconds: 2
-    timeoutSeconds: 2
-    failureThreshold: 120
-  readinessProbe:
-    initialDelaySeconds: 1
-    periodSeconds: 2
-    timeoutSeconds: 2
-    failureThreshold: 120
-  resourcesPreset: none
-
 redis:
   master:
     startupProbe:
