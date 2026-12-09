@@ -165,7 +165,7 @@ of a persisted store from 2026.05 (the rolling upgrade mode below does). A
 candidate image override does not itself validate a different Neo4j chart
 version.
 
-This increment leaves Redis, PostgreSQL and RabbitMQ at the existing smoke-test
+This increment leaves Redis and PostgreSQL at the existing smoke-test
 settings: it is **Neo4j HA coverage, not full-stack HA validation**. Schema
 changes, proposed-change review/merge, generators, backup/restore, rolling
 upgrades other than the Neo4j one below and performance regression remain

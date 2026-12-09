@@ -39,12 +39,3 @@ infrahub:
         runAsUser: 1000670000
         runAsGroup: 0
         runAsNonRoot: true
-  rabbitmq:
-    podSecurityContext:
-      enabled: true
-      fsGroup: 1000670000
-    containerSecurityContext:
-      enabled: true
-      runAsUser: 1000670000
-      runAsGroup: 0
-      runAsNonRoot: true

@@ -52,10 +52,12 @@ serviceAccount:
   # -- Annotations to add to the ServiceAccount
   annotations: {}
 
-# ----------- Cache -----------
+# ----------- Cache and message bus -----------
+# Infrahub uses this Redis for its cache and, through the redis driver, for its message bus.
 # Resource presets: nano, micro, small, medium, large, xlarge, 2xlarge
 # https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl
 redis:
+  # -- Deploy Redis for the cache and the message bus of Infrahub. When false, Infrahub needs your own Redis 7.2 or later: see "Message bus" in the README.
   enabled: true
   nameOverride: cache
   image:
@@ -387,27 +389,6 @@ infrahubDemoData:
     - -c
     - "infrahubctl schema load models/base --wait 30 && infrahubctl run models/infrastructure_edge.py && infrahubctl menu
       load models/base_menu.yml && infrahubctl repository add demo-edge https://github.com/opsmill/infrahub-demo-edge --read-only"
-
-# ----------- Mesage Queue (Rabbit MQ) -----------
-rabbitmq:
-  podLabels:
-    infrahub/service: message-queue
-  enabled: true
-  nameOverride: message-queue
-  # bitnamilegacy/rabbitmq rebuilt with Debian 12 updates; see images/rabbitmq.
-  image:
-    registry: registry.opsmill.io
-    repository: opsmill/rabbitmq
-    tag: 4.1.3-debian-12-r1-opsmill.1
-  persistence:
-    enabled: false
-  auth:
-    username: infrahub
-    password: infrahub
-  metrics:
-    enabled: true
-  startupProbe:
-    enabled: true
 
 # ------------- Prefect -------------
 prefect-server:

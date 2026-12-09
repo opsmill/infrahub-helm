@@ -18,7 +18,7 @@ type: application
 # This is the chart version. This version number should be incremented each time you make changes
 # to the chart and its templates, including the app version.
 # Versions are expected to follow Semantic Versioning (https://semver.org/)
-version: 4.39.6
+version: 5.0.0
 # This is the version number of the application being deployed. This version number should be
 # incremented each time you make changes to the application. Versions are not expected to
 # follow Semantic Versioning. They should reflect the version the application is using.
@@ -33,15 +33,11 @@ dependencies:
   - name: common
     repository: "oci://registry-1.docker.io/bitnamicharts"
     version: "2.23.0"
-    condition: redis.enabled,rabbitmq.enabled
+    condition: redis.enabled
   - name: redis
     version: "19.5.2"
     repository: "oci://registry-1.docker.io/bitnamicharts"
     condition: redis.enabled
-  - name: rabbitmq
-    version: "14.4.1"
-    repository: "oci://registry-1.docker.io/bitnamicharts"
-    condition: rabbitmq.enabled
   - name: prefect-server
     version: "2026.10.21032730"
     repository: "https://prefecthq.github.io/prefect-helm"
@@ -51,7 +47,7 @@ dependencies:
     repository: "oci://registry.opsmill.io/opsmill/chart"
     condition: infrahub-backup.enabled
   - name: infrahub-observability
-    version: "0.3.0"
+    version: "0.4.0"
     repository: "oci://registry.opsmill.io/opsmill/chart"
     condition: infrahub-observability.enabled
   - name: infrahub-mcp
