@@ -132,12 +132,6 @@ infrahub:
       containerSecurityContext:
         enabled: false
 
-  rabbitmq:
-    podSecurityContext:
-      enabled: false
-    containerSecurityContext:
-      enabled: false
-
   # Optional sub-charts - no-ops while they stay disabled. The observability
   # chart also bundles Grafana, Prometheus and Alloy, which carry their own
   # security contexts and need their own overrides if you enable it.
