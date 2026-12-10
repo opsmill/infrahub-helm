@@ -14,6 +14,9 @@ spec:
   {{- with .Values.infrahubTaskWorker.revisionHistoryLimit }}
   revisionHistoryLimit: {{ . }}
   {{- end }}
+  {{- with .Values.infrahubTaskWorker.strategy }}
+  strategy: {{- toYaml . | nindent 4 }}
+  {{- end }}
   selector:
     matchLabels:
       service: infrahub-task-worker
@@ -86,6 +89,10 @@ spec:
           {{- end }}
           image: {{ default .Values.global.imageRegistry .Values.infrahubTaskWorker.infrahubTaskWorker.imageRegistry }}/{{ .Values.global.infrahubRepository }}:{{ include "infrahub-helm.infrahubImageTag" . }}
           imagePullPolicy: {{ default .Values.global.imagePullPolicy .Values.infrahubTaskWorker.infrahubTaskWorker.imagePullPolicy }}
+          {{- /* The worker listens on its health port only when started with --with-healthcheck, so without it the probe would never pass. */}}
+          {{- if and .Values.infrahubTaskWorker.infrahubTaskWorker.readinessProbe (has "--with-healthcheck" .Values.infrahubTaskWorker.infrahubTaskWorker.args) }}
+          readinessProbe: {{- toYaml .Values.infrahubTaskWorker.infrahubTaskWorker.readinessProbe | nindent 12 }}
+          {{- end }}
           {{- with .Values.infrahubTaskWorker.resources }}
           resources: {{- toYaml . | nindent 12 }}
           {{- end }}
