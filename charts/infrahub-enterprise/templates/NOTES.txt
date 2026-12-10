@@ -1,1 +1,2 @@
 {{- include "infrahub.validateConfigPreset" . }}
+{{- include "infrahub.validateHardenedImage" . }}
