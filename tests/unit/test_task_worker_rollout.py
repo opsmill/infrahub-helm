@@ -86,31 +86,35 @@ def test_task_worker_keeps_running_pods_until_new_ones_are_ready_by_default(char
     assert deployment["spec"]["strategy"] == DEFAULT_STRATEGY
     assert DEFAULT_STRATEGY["rollingUpdate"]["maxUnavailable"] == 0
     assert readiness_probe(deployment) == DEFAULT_PROBE
-    assert DEFAULT_PROBE["tcpSocket"]["port"] == 8080
+    assert DEFAULT_PROBE["httpGet"] == {"path": "/health", "port": 8080}
     assert HEALTHCHECK_FLAG in DEFAULT_ARGS
 
 
 def test_readiness_probe_keeps_the_settings_of_the_values(charts: dict[str, Path]) -> None:
     values = {
         "infrahubTaskWorker": {
-            "infrahubTaskWorker": {"readinessProbe": {"tcpSocket": {"port": 9090}, "failureThreshold": 10}}
+            "infrahubTaskWorker": {"readinessProbe": {"httpGet": {"port": 9090}, "failureThreshold": 10}}
         }
     }
 
     deployment = render_task_worker(charts["infrahub"], values)
 
-    assert readiness_probe(deployment) == {**DEFAULT_PROBE, "tcpSocket": {"port": 9090}, "failureThreshold": 10}
+    assert readiness_probe(deployment) == {
+        **DEFAULT_PROBE,
+        "httpGet": {"path": "/health", "port": 9090},
+        "failureThreshold": 10,
+    }
 
 
 def test_readiness_probe_with_another_check_drops_the_default_check(charts: dict[str, Path]) -> None:
-    check = {"path": "/health", "port": 8080}
-    values = {"infrahubTaskWorker": {"infrahubTaskWorker": {"readinessProbe": {"tcpSocket": None, "httpGet": check}}}}
+    check = {"port": 8080}
+    values = {"infrahubTaskWorker": {"infrahubTaskWorker": {"readinessProbe": {"httpGet": None, "tcpSocket": check}}}}
 
     deployment = render_task_worker(charts["infrahub"], values)
 
     probe = readiness_probe(deployment)
-    assert probe["httpGet"] == check
-    assert "tcpSocket" not in probe
+    assert probe["tcpSocket"] == check
+    assert "httpGet" not in probe
 
 
 def test_readiness_probe_set_to_null_is_removed(charts: dict[str, Path]) -> None:
