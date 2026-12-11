@@ -37,7 +37,6 @@ TRACE_ENV_PREFIXES = ("INFRAHUB_TRACE_", "OTEL_EXPORTER_OTLP_")
 # render — their backend env vars are guarded on the respective `*.enabled`.
 BASE_SETS = {
     "neo4j.enabled": "false",
-    "rabbitmq.enabled": "false",
     "redis.enabled": "false",
     "prefect-server.enabled": "false",
 }

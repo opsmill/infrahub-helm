@@ -59,7 +59,7 @@ data:
       // Infrahub chart pods identify their role through one of two labels:
       //  - Top-level workloads (infrahub-server, infrahub-task-worker) carry
       //    `service: <name>` matching their fullname (e.g. infrahub-server).
-      //  - Subchart workloads (cache, database, message-queue, task-manager-db)
+      //  - Subchart workloads (cache, database, task-manager-db)
       //    carry only `infrahub/service: <short-name>` (e.g. database).
       // Prefer `service:` when present so the parsing stages below keep
       // matching the existing component values; fall back to `infrahub/service:`
@@ -158,21 +158,6 @@ data:
         }
       }
 
-      // --- Message queue (RabbitMQ) ---
-      stage.match {
-        selector = `{component="message-queue"}`
-
-        stage.regex {
-          expression = `(?P<timestamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+\+\d{2}:\d{2})\s+\[(?P<level>\w+)\]\s+(?P<process>[^>]+>)\s+(?P<message>.*)`
-        }
-        stage.labels {
-          values = {
-            level     = "",
-            timestamp = "",
-          }
-        }
-      }
-
       // Parse logfmt fields from the raw log line
       stage.logfmt {
         mapping = {
@@ -254,19 +239,6 @@ data:
       targets         = discovery.relabel.infrahub_worker.output
       forward_to      = [prometheus.remote_write.prometheus.receiver]
       job_name        = "infrahub-worker"
-      scrape_interval = "15s"
-    }
-
-    // --- Message queue (RabbitMQ prometheus exporter) ---
-    // The Bitnami rabbitmq chart exposes prometheus metrics on port 9419,
-    // not 15692 (the upstream rabbit prom plugin default). Adjust here if
-    // you override rabbit's metrics port.
-    prometheus.scrape "message_queue" {
-      targets = [
-        {"__address__" = "{{ .Values.global.infrahubReleaseName }}-message-queue:9419"},
-      ]
-      forward_to      = [prometheus.remote_write.prometheus.receiver]
-      job_name        = "message-queue"
       scrape_interval = "15s"
     }
 

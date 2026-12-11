@@ -92,7 +92,7 @@ def helm_install(
     Kubernetes default is 600s — as a *terminal failure* and aborts, even though
     the rollout is still making progress and our ``--timeout`` is far larger. On
     a cold/loaded CI runner the Infrahub stack (neo4j, prefect + postgres,
-    rabbitmq, redis, then the server + task-worker) routinely needs more than
+    redis, then the server + task-worker) routinely needs more than
     600s just to pull images and start, so ``helm --wait`` fails spuriously and
     the whole test errors out during setup. Instead we let helm apply the chart
     and then wait for readiness ourselves with ``wait_for_workloads``, which

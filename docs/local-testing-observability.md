@@ -16,7 +16,7 @@ all request persistent volumes by default).
 - `kubectl` configured against a working cluster
 - `helm` 3.0+
 - A cluster with at least ~8 CPU and ~12 GiB of memory available — the full
-  stack (Neo4j, RabbitMQ, Redis, Prefect, Loki, Prometheus, Tempo, Grafana)
+  stack (Neo4j, Redis, Prefect, Loki, Prometheus, Tempo, Grafana)
   is not lightweight
 - A working default StorageClass
 
@@ -58,8 +58,7 @@ You should see (eventually) all of these pods `Running` and `1/1` ready:
 - `infrahub-infrahub-server-*`
 - `infrahub-infrahub-task-worker-*` (× 2 replicas)
 - `infrahub-database-0` (Neo4j, headless StatefulSet)
-- `infrahub-cache-master-0` (Redis)
-- `infrahub-message-queue-0` (RabbitMQ)
+- `infrahub-cache-master-0` (Redis, which also carries the Infrahub message bus)
 - `infrahub-postgresql-0` (used by Prefect)
 - `prefect-server-*` (note: no `infrahub-` prefix — the Prefect subchart
   uses a fixed Service name `prefect-server`, which the observability chart
@@ -159,7 +158,7 @@ Click each and hit **Save & test** — all three should report healthy.
 
 ### Verify dashboards
 
-Go to **Dashboards**. You should see seven dashboards provisioned (one
+Go to **Dashboards**. You should see six dashboards provisioned (one
 ConfigMap per dashboard, labelled `grafana_dashboard=1`):
 
 - Container Resources
@@ -168,7 +167,6 @@ ConfigMap per dashboard, labelled `grafana_dashboard=1`):
 - Neo4j Monitoring
 - Prefect Flow Run Overview
 - Prefect Platform Overview
-- RabbitMQ Instance Monitoring
 
 Open **Infrahub Monitoring** — panels backed by Prometheus should populate
 within a few minutes.
@@ -198,11 +196,11 @@ In **Explore**, pick the **Prometheus** datasource, and run:
 group by (job) ({__name__!=""})
 ```
 
-You should see 8 jobs: `infrahub-server`, `infrahub-worker`, `logs`,
-`message-queue`, `node-exporter`, `prometheus`, `task-manager`,
-`task-manager-exporter`. The `database` job is not present by default
-because the Neo4j chart doesn't expose prometheus metrics (see "Service
-discovery and toggles" below).
+You should see 7 jobs: `infrahub-server`, `infrahub-worker`, `logs`,
+`node-exporter`, `prometheus`, `task-manager`, `task-manager-exporter`.
+The `database` job is not present by default because the Neo4j chart
+doesn't expose prometheus metrics (see "Service discovery and toggles"
+below).
 
 For Prefect-specific metrics:
 
@@ -318,7 +316,6 @@ annotation- or label-based auto-discovery. The default scrape list is:
 | `prometheus` | `<obs-release>-prometheus-server:80` | self |
 | `infrahub-server` | `<infrahub-release>-infrahub-server:8000` | infrahub |
 | `infrahub-worker` | pods labelled `service=infrahub-task-worker`, port `8000` | infrahub |
-| `message-queue` | `<infrahub-release>-message-queue:15692` | infrahub (RabbitMQ exporter) |
 | `database` | `<infrahub-release>-database:2004` | infrahub (Neo4j metrics) |
 | `task-manager-exporter` | `<obs-release>-infrahub-observability-prefect-exporter:8000` | this chart (Prefect exporter) |
 | `task-manager` | `<infrahub-release>-task-manager-server:4200/api/metrics` | infrahub (Prefect server) |
