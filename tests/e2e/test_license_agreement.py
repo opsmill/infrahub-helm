@@ -239,3 +239,61 @@ def test_disabled_neo4j_needs_no_neo4j_acceptance(
     # The Neo4j chart writes the acceptance into a ConfigMap when it renders.
     assert "NEO4J_ACCEPT_LICENSE_AGREEMENT" not in result.stdout
     _assert_license_environment(result, "eval", upgrade_enabled=False)
+
+
+@pytest.mark.parametrize("upgrade_enabled", [False, True])
+def test_pre_upgrade_checks_use_each_target_workload(
+    staged_charts: dict[str, Path], upgrade_enabled: bool
+) -> None:
+    values = {
+        "licenseAgreement": "Eval",
+        "upgrade": {"enabled": upgrade_enabled},
+        "global": {"infrahubTag": "1.13.0"},
+    }
+    for role, name in (("infrahubServer", "server"), ("infrahubTaskWorker", "worker")):
+        values[role] = {
+            role: {
+                "imageRegistry": f"{name}.example.org",
+                "env": {"INFRAHUB_CONFIG": f"/etc/{name}/infrahub.toml"},
+                "envFromExistingSecrets": [f"{name}-env"],
+                "extraVolumes": [
+                    {"name": name, "configMap": {"name": f"{name}-config"}}
+                ],
+                "extraVolumeMounts": [{"name": name, "mountPath": f"/etc/{name}"}],
+            }
+        }
+
+    result = _render_enterprise(
+        staged_charts["infrahub-enterprise"], yaml.safe_dump({"infrahub": values})
+    )
+    assert result.returncode == 0, result.stderr
+    workloads = {
+        resource["spec"]["template"]["spec"]["containers"][0]["name"]: resource
+        for resource in yaml.safe_load_all(result.stdout)
+        if resource and resource["kind"] in ("Deployment", "Job")
+    }
+    for name, deployment in (
+        ("server", "infrahub-server"),
+        ("worker", "infrahub-task-worker"),
+    ):
+        job = workloads[f"license-{name}"]
+        hook = job["metadata"]["annotations"]
+        assert hook["helm.sh/hook"] == "pre-upgrade"
+        if upgrade_enabled:
+            migration = workloads["infrahub-upgrade"]["metadata"]["annotations"]
+            assert int(hook["helm.sh/hook-weight"]) < int(
+                migration["helm.sh/hook-weight"]
+            )
+        assert job["spec"]["backoffLimit"] == 0
+        pod = job["spec"]["template"]["spec"]
+        assert pod["restartPolicy"] == "Never"
+        check = pod["containers"][0]
+        target = workloads[deployment]["spec"]["template"]["spec"]["containers"][0]
+        assert check["command"] == ["infrahub-enterprise", "license", "check"]
+        for key in ("env", "envFrom", "image", "imagePullPolicy", "securityContext"):
+            assert check[key] == target[key]
+        assert {"name": LICENSE_ENV, "value": "Eval"} in check["env"]
+        assert pod["volumes"] == [
+            {"name": name, "configMap": {"name": f"{name}-config"}}
+        ]
+        assert check["volumeMounts"] == [{"name": name, "mountPath": f"/etc/{name}"}]
