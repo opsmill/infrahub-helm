@@ -430,7 +430,7 @@ prefect-server:
     prefect:
       image:
         repository: registry.opsmill.io/opsmill/infrahub
-        prefectTag: 1.12.5
+        prefectTag: 1.12.6
   server:
     command:
       - /usr/bin/tini
