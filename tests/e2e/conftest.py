@@ -602,6 +602,8 @@ async def observability_k8s(
             "global.tracing.endpoint": f"{obs_release}-tempo:4317",
             "global.tracing.protocol": "grpc",
             "global.tracing.insecure": "true",
+            # At the default 10% sampling rate, all five named probes can be dropped.
+            "infrahubServer.infrahubServer.env.INFRAHUB_TRACE_SAMPLE_RATIO": "1",
         },
     )
 
