@@ -20,5 +20,6 @@ The Infrahub Enterprise chart installs only after you accept the Infrahub licens
 ```bash
 $ helm install my-infrahub oci://registry.opsmill.io/opsmill/chart/infrahub-enterprise \
     --set infrahub.licenseAgreement=eval \
-    --set infrahub.neo4j.neo4j.acceptLicenseAgreement=eval
+    --set-string neo4jLicenseAgreement=eval \
+    --set-string infrahub.neo4j.neo4j.acceptLicenseAgreement=eval
 ```

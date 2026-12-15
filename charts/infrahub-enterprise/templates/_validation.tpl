@@ -52,3 +52,18 @@ the pods receive.
   {{- fail (printf "infrahub.licenseAgreement %s. To accept the Infrahub license agreement at https://opsmill.com/legal, set infrahub.licenseAgreement to \"eval\" to evaluate Infrahub Enterprise. An organization with a contract with OpsMill sets the value that OpsMill gave it." $problem) }}
 {{- end }}
 {{- end -}}
+
+{{/*
+Helm --reuse-values can restore "yes" from the pre-1.13 chart. Only the new
+Enterprise value records a choice independent of that former default.
+The Neo4j chart validates its own accepted values.
+*/}}
+{{- define "infrahub.validateNeo4jAgreement" -}}
+{{- if .Values.infrahub.neo4j.enabled }}
+  {{- $agreement := .Values.neo4jLicenseAgreement }}
+  {{- $database := .Values.infrahub.neo4j.neo4j.acceptLicenseAgreement }}
+  {{- if or (not (kindIs "string" $agreement)) (empty $agreement) (not (deepEqual $agreement $database)) }}
+    {{- fail "For bundled Neo4j, review https://neo4j.com/terms/licensing/ and set neo4jLicenseAgreement and infrahub.neo4j.neo4j.acceptLicenseAgreement to the same quoted value. Use \"eval\" to evaluate or \"yes\" if your organization has a Neo4j Enterprise license. An earlier chart may have supplied the database value by default." }}
+  {{- end }}
+{{- end }}
+{{- end -}}

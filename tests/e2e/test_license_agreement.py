@@ -23,6 +23,8 @@ def _render_enterprise(
         neo4j_args = [
             "--set-string",
             f"infrahub.neo4j.neo4j.acceptLicenseAgreement={neo4j_acceptance}",
+            "--set-string",
+            f"neo4jLicenseAgreement={neo4j_acceptance}",
         ]
     return subprocess.run(
         [
@@ -222,6 +224,44 @@ def test_empty_neo4j_acceptance_stops_rendering(
     assert result.returncode != 0
     assert "acceptLicenseAgreement" in result.stderr
     assert result.stdout == ""
+
+
+@pytest.mark.parametrize("confirmation", [None, "", "eval", True])
+def test_inherited_neo4j_acceptance_is_insufficient(
+    staged_charts: dict[str, Path], confirmation: str | bool | None
+) -> None:
+    # Helm --reuse-values can carry "yes" forward from a 1.12 chart default.
+    values = {
+        "infrahub": {
+            "licenseAgreement": "eval",
+            "neo4j": {"neo4j": {"acceptLicenseAgreement": "yes"}},
+        }
+    }
+    if confirmation is not None:
+        values["neo4jLicenseAgreement"] = confirmation
+
+    result = _render_enterprise(
+        staged_charts["infrahub-enterprise"],
+        yaml.safe_dump(values),
+        neo4j_acceptance=None,
+    )
+
+    assert result.returncode != 0
+    assert "neo4jLicenseAgreement" in result.stderr
+    assert not result.stdout
+
+
+def test_explicit_neo4j_choice_can_differ_from_infrahub(
+    staged_charts: dict[str, Path],
+) -> None:
+    result = _render_enterprise(
+        staged_charts["infrahub-enterprise"],
+        'infrahub:\n  licenseAgreement: "eval"\n',
+        neo4j_acceptance="yes",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert 'NEO4J_ACCEPT_LICENSE_AGREEMENT: "yes"' in result.stdout
 
 
 def test_disabled_neo4j_needs_no_neo4j_acceptance(
