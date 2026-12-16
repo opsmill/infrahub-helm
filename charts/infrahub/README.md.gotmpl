@@ -13,6 +13,8 @@ The Infrahub configuration is structured as follows:
 
 Using environment variables is also possible and recommended to set or override existing configuration values.
 
+With Infrahub 1.13 or later, set only the retention variables you want to override in `prefect-server.global.prefect.env`. If you run background services in a separate pod, start them with `infrahub tasks background-services` so they use the same settings as the API.
+
 It is possible to use Kubernetes secrets to configure credentials required by Infrahub such as the database credentials.
 The `envFromExistingSecret` parameter is available to pass environment variables from Kubernetes secrets.
 
