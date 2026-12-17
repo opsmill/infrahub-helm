@@ -15,7 +15,9 @@ reads, and check the start check (FR-007b):
 After the install and after the upgrades, the test also checks `/api/health`, and that the Sync
 API and the worker can write and execute a file in `/var/lib/infrahub-sync-unpack`, where they
 install adapter versions: a volume mounted `noexec` there refuses every adapter with compiled
-code. A last upgrade turns on `worker.adapters.persistence` and checks the volume claim.
+code. It installs the NetBox adapter from the public repository opsmill/infrahub-sync-adapters and
+waits until a worker reports it ready. A last upgrade turns on `worker.adapters.persistence`,
+and the test checks that a file in the volume claim survives a restart of the worker pod.
 
 Without the hold, an image without the start check also passed: the bootstrap finished before
 that image's Sync API became ready. The record is compared instead of the Job's
@@ -361,6 +363,84 @@ def check_adapter_directories(release: dict) -> None:
     assert env.get("INFRAHUB_SYNC_ADAPTER_UNPACK_DIR") == ADAPTER_DIRECTORY, env
 
 
+# A maintained adapter in the public repository opsmill/infrahub-sync-adapters. Its install reads
+# the repository with git, and the metadata of its locked wheels from the public package index.
+ADAPTER_SOURCE = "opsmill"
+ADAPTER_SOURCE_ADDRESS = "https://github.com/opsmill/infrahub-sync-adapters"
+ADAPTER = "netbox"
+ADAPTER_REFERENCE = "netbox/v1.1.0"
+ADAPTER_PROJECT = "adapters/netbox"
+# A worker records its installed versions after each install pass and every 60 seconds.
+ADAPTER_READY_SECONDS = 300
+
+
+async def install_adapter(release: dict) -> str:
+    """Record the adapter source, install the adapter from it, and return the installed version."""
+    headers = {"Authorization": f"Bearer {release['token']}"}
+    async with portforward_service(
+        release["kubeconfig_path"], release["namespace"], 8000,
+        name=f"{release['fullname']}-api", ready_path="/api/version",
+    ) as url, httpx.AsyncClient(base_url=url, timeout=660, headers=headers) as client:
+        source = await client.post(
+            "/api/adapter-sources",
+            headers={"Idempotency-Key": "e2e-adapter-source"},
+            json={"name": ADAPTER_SOURCE, "address": ADAPTER_SOURCE_ADDRESS},
+        )
+        assert source.status_code in (200, 201), source.text
+        install = await client.post(
+            "/api/adapters/install/adapter-source",
+            headers={"Idempotency-Key": "e2e-adapter-install"},
+            json={
+                "adapter_source": ADAPTER_SOURCE,
+                "reference": ADAPTER_REFERENCE,
+                "directory": ADAPTER_PROJECT,
+                "reason": "infrahub-helm end-to-end test",
+                "check": False,
+            },
+        )
+        assert install.status_code in (200, 201), install.text
+        answer = install.json()
+        assert answer["adapter"]["name"] == ADAPTER, answer
+        print(f"installed {ADAPTER_REFERENCE}: HTTP {install.status_code}, {answer['adapter']}")
+        return answer["adapter"]["version"]
+
+
+async def wait_for_adapter_ready(release: dict, version: str) -> None:
+    """Wait until a worker reports the adapter version installed in its adapter directory."""
+    headers = {"Authorization": f"Bearer {release['token']}"}
+    async with portforward_service(
+        release["kubeconfig_path"], release["namespace"], 8000,
+        name=f"{release['fullname']}-api", ready_path="/api/version",
+    ) as url, httpx.AsyncClient(base_url=url, timeout=10, headers=headers) as client:
+        deadline = time.monotonic() + ADAPTER_READY_SECONDS
+        adapters = {}
+        while time.monotonic() < deadline:
+            adapters = (await client.get("/api/health")).json()["adapters"]
+            ready = {(entry["name"], entry["version"]): entry["workers"]
+                     for entry in adapters.get("ready", [])}
+            if ready.get((ADAPTER, version), 0) >= 1:
+                assert not adapters.get("preheat_errors"), adapters
+                print(f"{ADAPTER} {version} ready on {ready[(ADAPTER, version)]} worker(s)")
+                return
+            await asyncio.sleep(10)
+        raise AssertionError(f"no worker reports {ADAPTER} {version} ready: {adapters}")
+
+
+def restart_worker(release: dict) -> None:
+    """Delete the worker pod and wait until its replacement runs."""
+    previous = live_pod(release, "worker")["metadata"]["name"]
+    kubectl(release, "delete", "pod", previous, "--wait=true")
+    deadline = time.monotonic() + 300
+    while time.monotonic() < deadline:
+        try:
+            if live_pod(release, "worker")["metadata"]["name"] != previous:
+                return
+        except AssertionError:
+            pass
+        time.sleep(3)
+    raise AssertionError(f"no worker pod replaced {previous}")
+
+
 def worker_adapter_volume(release: dict) -> dict:
     """Return the `adapter-unpack` volume of the current worker pod."""
     worker = live_pod(release, "worker")
@@ -378,6 +458,9 @@ async def test_sync_installs_and_upgrades(infrahub_sync_k8s):
     await check_sync_api(release)
     check_adapter_directories(release)
     assert "emptyDir" in worker_adapter_volume(release)
+    # An adapter install from Git, and the worker's install of that version into its directory.
+    adapter_version = await install_adapter(release)
+    await wait_for_adapter_ready(release, adapter_version)
 
     # Upgrade with settings the bootstrap reads: the Job gets a new name (RR-34). The work pool
     # is part of the bootstrap record, so the record no longer matches the new pods (FR-007b).
@@ -433,3 +516,15 @@ async def test_sync_installs_and_upgrades(infrahub_sync_k8s):
     }
     check_adapter_directories(release)
     await check_sync_api(release)
+    # The new worker installs the active version into the claim. A file written there survives a
+    # restart of the worker pod, so the replacement finds the installed versions.
+    await wait_for_adapter_ready(release, adapter_version)
+    marker = f"{ADAPTER_DIRECTORY}/e2e-persistence-marker"
+    kubectl(release, "exec", live_pod(release, "worker")["metadata"]["name"], "-c", "worker", "--",
+            "python", "-I", "-c", f"open({marker!r}, 'w').write('kept')")
+    restart_worker(release)
+    kept = kubectl(release, "exec", live_pod(release, "worker")["metadata"]["name"], "-c",
+                   "worker", "--", "python", "-I", "-c", f"print(open({marker!r}).read())")
+    assert kept.strip() == "kept", kept
+    print(f"the worker claim kept {marker} across a restart of the worker pod")
+    await wait_for_adapter_ready(release, adapter_version)
