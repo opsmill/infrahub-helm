@@ -1,0 +1,1 @@
+The chart no longer has `settings.requireApproval` and no longer sets `INFRAHUB_SYNC_REQUIRE_APPROVAL`, because Infrahub Sync removed plan approval. A values file that still sets `settings.requireApproval` has no effect. This requires an Infrahub Sync release without plan approval.

@@ -1,0 +1,17 @@
+{{- if .Values.worker.adapters.persistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "infrahub-sync.workerAdaptersClaimName" . }}
+  labels:
+    {{- include "infrahub-sync.labels" (dict "context" . "component" "worker") | nindent 4 }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- with .Values.worker.adapters.persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.worker.adapters.persistence.size }}
+{{- end }}
