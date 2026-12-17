@@ -16,9 +16,9 @@ Using environment variables is also possible and recommended to set or override 
 It is possible to use Kubernetes secrets to configure credentials required by Infrahub such as the database credentials.
 The `envFromExistingSecret` parameter is available to pass environment variables from Kubernetes secrets.
 
-## Cache and message bus
+## Valkey server for the cache and the message bus
 
-The chart installs Valkey for the cache and the message bus of Infrahub (`redis.enabled`), from the [official Valkey chart](https://github.com/valkey-io/valkey-helm/tree/main/valkey). The values under the `redis` key are those of the Valkey chart. By default, Valkey runs in one pod of the Deployment `<release>-cache`, behind the Service of the same name.
+The chart installs Valkey for the cache and the message bus of Infrahub (`redis.enabled`), from the [official Valkey chart](https://github.com/valkey-io/valkey-helm/tree/valkey-1.1.1/valkey). The values under the `redis` key are those of the Valkey chart. By default, Valkey runs in one pod of the Deployment `<release>-cache`, behind the Service of the same name.
 
 ## Message bus
 

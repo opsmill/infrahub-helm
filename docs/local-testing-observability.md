@@ -16,7 +16,7 @@ all request persistent volumes by default).
 - `kubectl` configured against a working cluster
 - `helm` 3.0+
 - A cluster with at least ~8 CPU and ~12 GiB of memory available — the full
-  stack (Neo4j, Redis, Prefect, Loki, Prometheus, Tempo, Grafana)
+  stack (Neo4j, Valkey, Prefect, Loki, Prometheus, Tempo, Grafana)
   is not lightweight
 - A working default StorageClass
 
@@ -58,7 +58,7 @@ You should see (eventually) all of these pods `Running` and `1/1` ready:
 - `infrahub-infrahub-server-*`
 - `infrahub-infrahub-task-worker-*` (× 2 replicas)
 - `infrahub-database-0` (Neo4j, headless StatefulSet)
-- `infrahub-cache-master-0` (Redis, which also carries the Infrahub message bus)
+- `infrahub-cache-*`, from the Deployment `infrahub-cache` (Valkey, which Infrahub also uses for its message bus)
 - `infrahub-postgresql-0` (used by Prefect)
 - `prefect-server-*` (note: no `infrahub-` prefix — the Prefect subchart
   uses a fixed Service name `prefect-server`, which the observability chart

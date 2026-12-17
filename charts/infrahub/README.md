@@ -17,9 +17,9 @@ Using environment variables is also possible and recommended to set or override 
 It is possible to use Kubernetes secrets to configure credentials required by Infrahub such as the database credentials.
 The `envFromExistingSecret` parameter is available to pass environment variables from Kubernetes secrets.
 
-## Cache and message bus
+## Valkey server for the cache and the message bus
 
-The chart installs Valkey for the cache and the message bus of Infrahub (`redis.enabled`), from the [official Valkey chart](https://github.com/valkey-io/valkey-helm/tree/main/valkey). The values under the `redis` key are those of the Valkey chart. By default, Valkey runs in one pod of the Deployment `<release>-cache`, behind the Service of the same name.
+The chart installs Valkey for the cache and the message bus of Infrahub (`redis.enabled`), from the [official Valkey chart](https://github.com/valkey-io/valkey-helm/tree/valkey-1.1.1/valkey). The values under the `redis` key are those of the Valkey chart. By default, Valkey runs in one pod of the Deployment `<release>-cache`, behind the Service of the same name.
 
 ## Message bus
 
@@ -259,10 +259,10 @@ The chart offers the ability to configure persistence for the database and other
 | prefect-server.serviceAccount.create | bool | `false` |  |
 | redis.enabled | bool | `true` | Deploy Valkey for the cache and the message bus of Infrahub. When false, Infrahub needs your own Redis 7.2 or later: see "Message bus" in the README. |
 | redis.nameOverride | string | `"cache"` |  |
-| redis.persistence.enabled | bool | `false` |  |
-| redis.podLabels.infrahub/service | string | `"cache"` |  |
+| redis.persistence | object | `{"enabled":false}` | Store the Valkey data on a persistent volume, of the size `redis.persistence.size`. Without it, the cache and the messages that wait in it are lost when the pod is replaced. |
+| redis.podLabels | object | `{"infrahub/service":"cache"}` | Labels of the Valkey pod. infrahub-backup finds the cache pod by the label `infrahub/service: cache`. |
 | redis.resources | object | `{"limits":{"cpu":"750m","ephemeral-storage":"2Gi","memory":"1536Mi"},"requests":{"cpu":"500m","ephemeral-storage":"50Mi","memory":"1024Mi"}}` | Resources of the Valkey container |
-| redis.service.port | int | `6379` |  |
+| redis.service | object | `{"port":6379}` | Port of the Valkey Service. The chart sets `INFRAHUB_BROKER_PORT` to it, and `INFRAHUB_CACHE_PORT` when the `env` of the pod does not set it. |
 | serviceAccount | object | `{"annotations":{},"create":false,"name":""}` | ServiceAccount configuration for the Infrahub pods |
 | serviceAccount.annotations | object | `{}` | Annotations to add to the ServiceAccount |
 | serviceAccount.create | bool | `false` | Create a ServiceAccount for the Infrahub pods |

@@ -15,7 +15,7 @@ vcluster has no SCC, so the two halves are checked separately: the rendered
 manifests must carry no pinned id, and the stack must still run once an
 arbitrary uid is assigned — which the SCC-simulation fixture stands in for.
 Deploying the overlay *without* that simulation would leave every container on
-its image's own uid (root for Neo4j, Valkey and the Bitnami charts), which is not a
+its image's own uid (root for Neo4j and Valkey), which is not a
 configuration OpenShift can produce.
 """
 
