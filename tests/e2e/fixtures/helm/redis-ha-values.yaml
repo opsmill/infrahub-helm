@@ -1,0 +1,19 @@
+# development/k8s/redis-values.yaml of opsmill/infrahub, which the high availability guide of the
+# Infrahub documentation installs as the release "cache". Keep the two files identical.
+nameOverride: redis
+image:
+  repository: bitnamilegacy/redis
+  tag: 8.2.1-debian-12-r0
+architecture: replication
+auth:
+  enabled: false
+replica:
+  replicaCount: 3
+  podAntiAffinityPreset: hard
+  podLabels:
+    infrahub/service: cache
+sentinel:
+  enabled: true
+  image:
+    repository: bitnamilegacy/redis-sentinel
+    tag: 8.2.1-debian-12-r0

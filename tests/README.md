@@ -104,7 +104,7 @@ build an image for another ref:
 ./scripts/build-infrahub-image.sh --ref my-branch --tag my-tag
 ```
 
-## Neo4j HA increment
+## HA stack of the documentation
 
 ```bash
 uv run pytest -v -s -m "ha and not ha_upgrade" tests/e2e
@@ -112,18 +112,74 @@ NEO4J_DOCKER_IMAGE=neo4j:2026.10.1-enterprise uv run pytest -v -s -m "ha and not
 ```
 
 The `ha` marker creates three Kubernetes nodes (one control plane, two workers)
-with vcluster's Docker driver. It installs the local Enterprise chart with two
-API servers, two task workers, two Prefect servers, and three separate Neo4j
-Enterprise releases spread across distinct nodes. Each database member uses a
-2 GiB persistent volume and requests 500m CPU / 2 GiB RAM. Allow additional
-capacity for Kubernetes, Infrahub, Prefect and the supporting services; the CI
-job uses `huge-runners` and has a 60-minute ceiling. This is a functional smoke
-topology with small memory settings, not a performance baseline.
+with vcluster's Docker driver, and deploys the stack of the
+[high availability guide](https://docs.infrahub.app/deploy-manage/install-configure/production-deployment/high-availability)
+in the `infrahub-ha` namespace:
 
-The setup waits until Neo4j reports three online primaries and one writer.
-`test_infrahub_ha.py` installs the members from the Neo4j chart that
-`charts/infrahub/Chart.yaml` pins. Its placement tests check that the three
-members and the two replicas of each Infrahub service run on distinct nodes.
+| Service | Release and chart | Values |
+|---------|-------------------|--------|
+| Neo4j | `neo4j-ha-1` to `neo4j-ha-3`, the Neo4j chart that `charts/infrahub/Chart.yaml` pins | `neo4j-ha-values.yaml` |
+| Redis with Sentinel, 3 nodes | `cache`, Bitnami `redis` 19.5.2 | `redis-ha-values.yaml` |
+| MinIO in distributed mode, 3 nodes | `objectstore`, Bitnami `minio` 15.0.5 | `minio-ha-values.yaml` |
+| PostgreSQL of the task manager, 3 instances | `cnpg`, `cloudnative-pg` 0.23.2, and a `Cluster` | `taskmanagerdb.yaml` |
+| Infrahub Enterprise | `infrahub-ha`, the local chart with the small preset | `infrahub-ha-values.yaml` |
+
+`redis-ha-values.yaml`, `minio-ha-values.yaml` and `taskmanagerdb.yaml` are
+copies of the files in `development/k8s/` of opsmill/infrahub, which the guide
+shows; keep them identical. `taskmanagerdb.yaml` only drops the namespace of the
+guide, `infrahub`, so that it applies to `infrahub-ha`. `infrahub-ha-values.yaml` follows the guide's
+`infrahub-values.yaml`, with the differences listed at its top: the message bus
+runs on Redis Sentinel with the redis driver (`INFRAHUB_BROKER_URL`), because
+this chart has no RabbitMQ, and the Neo4j members are those of the test. The
+guide still installs RabbitMQ for the message bus. Infrahub runs 3 API servers,
+3 task workers and 3 Prefect servers, each on a distinct node.
+
+Each Neo4j member uses a 2 GiB persistent volume and requests 500m CPU and 2 GiB
+of memory. On a machine with 8 CPUs and 16 GiB of memory, the three Kubernetes
+nodes used about 10 GiB of memory and the run took about 9 minutes. The CI job
+uses `huge-runners`. This is a functional topology with small memory settings,
+not a performance baseline.
+
+The setup waits until Neo4j reports three online primaries and one writer,
+Sentinel names a master with two replicas, and CloudNativePG reports a healthy
+cluster with three ready instances. Helm waits for the MinIO job that creates
+the `infrahub-data` bucket.
+
+`test_infrahub_ha.py` runs these tests, in this order. Each failover test ends
+once the stack has recovered, so the next one starts from a healthy deployment.
+
+- Placement: the three Neo4j members and the three pods of each other
+  replicated service run on distinct nodes. The guide keeps the preferred
+  anti-affinity of CloudNativePG, so the test only counts the three PostgreSQL
+  instances.
+- `test_api_servers_share_object_storage` stores an object through the storage
+  API of Infrahub and reads it through each API server pod.
+- `test_neo4j_writer_loss_and_recovery`, described below.
+- `test_redis_master_loss_and_recovery` deletes the pod of the Redis master,
+  the way the guide validates a Sentinel failover. The pre-stop hook of the
+  chart asks Sentinel to fail over before the pod stops. The test waits for the
+  Sentinels to name another master, then creates a branch, which takes a lock,
+  runs a Prefect flow and stores its result in Redis, and writes and reads a
+  tag. After the pod returns, it checks that the former master replicates from
+  the new one. Last, it checks that no pod of the API servers, the task workers
+  or Prefect was replaced or restarted, as the guide states.
+- `test_postgresql_primary_loss_and_recovery` writes a marker row in the
+  `postgres` database and waits for it on every instance, then deletes the pod
+  of the primary with a grace period of one second, which stops PostgreSQL
+  almost at once. With a graceful delete, CloudNativePG runs a smart shutdown
+  first: the primary refuses new connections and waits for the open sessions to
+  end. They did not end in this deployment, so the failover started only after
+  `smartShutdownTimeout`, 180 seconds by default. Once CloudNativePG promotes a
+  replica, the test creates a branch,
+  which Prefect records in its database, writes and reads a tag, and writes a
+  second marker through the new primary. After the cluster is healthy again, it
+  reads both markers on every instance, including the former primary.
+- `test_object_storage_node_loss_and_recovery` stores an object through
+  Infrahub, scales the MinIO StatefulSet down to two nodes, and reads that
+  object and stores and reads another one while the third node is absent. MinIO
+  has no leader, so removing the last node removes a node like any other. After
+  the node returns, it reads both objects.
+
 `test_neo4j_writer_loss_and_recovery` creates a branch through Prefect,
 round-trips a tag and writes a marker node through the writer. It then reads
 the writer again and scales it to zero right away, since leadership can move in
@@ -135,8 +191,12 @@ that is the writer at that moment. Three primaries require a majority of two;
 the chart setting of three is the initial formation minimum. After restoring
 the member it checks cluster recovery and both tags, verifies that the new pod
 uses the same PVC UID, and directly reads both markers from that member over
-Bolt to verify catch-up. This tests member loss and recovery; it does not
-simulate an abrupt node crash or a network partition.
+Bolt to verify catch-up.
+
+The Neo4j, Redis and MinIO tests stop a member gracefully, and the PostgreSQL
+test stops the primary with a one-second grace period. No test stops a whole
+Kubernetes node, simulates a network partition, or stops an API server, a task
+worker or a Prefect server.
 
 The database chart version comes from the staged local `infrahub` dependency,
 so a chart upgrade PR tests its own pin. `NEO4J_DOCKER_IMAGE` overrides all three
@@ -165,12 +225,10 @@ of a persisted store from 2026.05 (the rolling upgrade mode below does). A
 candidate image override does not itself validate a different Neo4j chart
 version.
 
-This increment leaves Redis and PostgreSQL at the existing smoke-test
-settings: it is **Neo4j HA coverage, not full-stack HA validation**. Schema
-changes, proposed-change review/merge, generators, backup/restore, rolling
-upgrades other than the Neo4j one below and performance regression remain
-separate increments for INBOX-407. It must not be used alone to enable automatic
-dependency upgrades.
+Schema changes, proposed-change review/merge, generators, backup/restore,
+rolling upgrades other than the Neo4j one below and performance regression are
+not covered. These tests must not be used alone to enable automatic dependency
+upgrades.
 
 ### Rolling Neo4j upgrade
 

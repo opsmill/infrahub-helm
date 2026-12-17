@@ -1,0 +1,26 @@
+# development/k8s/taskmanagerdb.yaml of opsmill/infrahub, the PostgreSQL cluster of the task
+# manager in the high availability guide of the Infrahub documentation. The only difference is
+# the missing metadata.namespace: the guide installs into "infrahub", and the test applies this
+# file to its own namespace.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: taskmanagerdb
+  labels:
+    infrahub/service: task-manager-db
+spec:
+  instances: 3
+  inheritedMetadata:
+    labels:
+      infrahub/service: task-manager-db
+  storage:
+    size: 10Gi
+  postgresql:
+    pg_hba:
+      - host all all 10.0.0.0/8 md5
+  bootstrap:
+    initdb:
+      database: prefect
+      owner: prefect
+      secret:
+        name: prefect-user
