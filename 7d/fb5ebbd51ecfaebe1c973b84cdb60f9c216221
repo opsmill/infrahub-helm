@@ -1,0 +1,21 @@
+tests/README.md
+  s_c6c808b6b03dd3::t_30d9c0acdb812c 16
+tests/e2e/test_infrahub_sync.py
+  s_c6c808b6b03dd3::t_531b5a99d9603b 18-20,366-443,461-463,519-530
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7dfb5ebbd51ecfaebe1c973b84cdb60f9c216221",
+  "prompts": {},
+  "sessions": {
+    "s_c6c808b6b03dd3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "db7cb95d-a966-4a6a-8d2e-2f863abffa85",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <Kohler.benoit@bearchitek.com>"
+    }
+  }
+}
