@@ -53,28 +53,29 @@ serviceAccount:
   annotations: {}
 
 # ----------- Cache and message bus -----------
-# Infrahub uses this Redis for its cache and, through the redis driver, for its message bus.
-# Resource presets: nano, micro, small, medium, large, xlarge, 2xlarge
-# https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl
+# Infrahub uses this Valkey server for its cache and, through the redis driver, for its message bus.
+# The `redis` key holds the values of the official Valkey chart:
+# https://github.com/valkey-io/valkey-helm/tree/main/valkey
 redis:
-  # -- Deploy Redis for the cache and the message bus of Infrahub. When false, Infrahub needs your own Redis 7.2 or later: see "Message bus" in the README.
+  # -- Deploy Valkey for the cache and the message bus of Infrahub. When false, Infrahub needs your own Redis 7.2 or later: see "Message bus" in the README.
   enabled: true
   nameOverride: cache
-  image:
-    repository: bitnamilegacy/redis
-    tag: 8.2.1-debian-12-r0
-  architecture: standalone
-  auth:
+  podLabels:
+    infrahub/service: cache
+  # -- Resources of the Valkey container
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1024Mi
+      ephemeral-storage: 50Mi
+    limits:
+      cpu: 750m
+      memory: 1536Mi
+      ephemeral-storage: 2Gi
+  persistence:
     enabled: false
-  master:
-    resourcesPreset: "medium"
-    podLabels:
-      infrahub/service: cache
-    persistence:
-      enabled: false
-    service:
-      ports:
-        redis: 6379
+  service:
+    port: 6379
 
 # ----------- Database -----------
 neo4j:

@@ -1,8 +1,8 @@
 """Render tests for the message bus settings of the infrahub chart.
 
-They run `helm template` on a copy of the chart whose only dependencies are `common` and
-`redis`, the charts that the message bus settings read. They need the `helm` binary and the
-network once, to download these charts. They need no vcluster. Neo4j is turned off because its
+They run `helm template` on a copy of the chart whose only dependency is Valkey, under the
+`redis` key, the chart that the message bus settings read. They need the `helm` binary and the
+network once, to download this chart. They need no vcluster. Neo4j is turned off because its
 chart is not downloaded.
 """
 
@@ -15,7 +15,7 @@ import yaml
 
 CHART_DIR = Path(__file__).resolve().parents[2] / "charts" / "infrahub"
 RELEASE = "infrahub"
-REDIS_SERVICE = f"{RELEASE}-cache-master"
+REDIS_SERVICE = f"{RELEASE}-cache"
 SERVER = f"{RELEASE}-infrahub-server"
 TASK_WORKER = f"{RELEASE}-infrahub-task-worker"
 UPGRADE_JOB = f"{RELEASE}-infrahub-upgrade"
@@ -29,11 +29,11 @@ pytestmark = pytest.mark.skipif(shutil.which("helm") is None, reason="helm is no
 
 @pytest.fixture(scope="module")
 def chart(tmp_path_factory) -> Path:
-    """A copy of the chart that has only the common and redis dependencies, downloaded from their repository."""
+    """A copy of the chart whose only dependency is the Valkey chart, downloaded from its repository."""
     target = tmp_path_factory.mktemp("chart") / "infrahub"
     shutil.copytree(CHART_DIR, target, ignore=shutil.ignore_patterns("charts", "Chart.lock"))
     chart_yaml = yaml.safe_load((target / "Chart.yaml").read_text())
-    chart_yaml["dependencies"] = [d for d in chart_yaml["dependencies"] if d["name"] in {"common", "redis"}]
+    chart_yaml["dependencies"] = [d for d in chart_yaml["dependencies"] if d.get("alias") == "redis"]
     (target / "Chart.yaml").write_text(yaml.safe_dump(chart_yaml))
     updated = subprocess.run(["helm", "dependency", "update", str(target)], capture_output=True, text=True)
     assert updated.returncode == 0, updated.stderr
@@ -64,7 +64,7 @@ def broker_env(docs: list[dict]) -> dict[str, list[tuple[str, str]]]:
     return found
 
 
-def test_message_bus_runs_on_the_bundled_redis(chart):
+def test_message_bus_runs_on_the_bundled_valkey(chart):
     env = broker_env(render(chart))
     for workload in WORKLOADS:
         assert sorted(env[workload]) == [
@@ -78,16 +78,17 @@ def test_no_rabbitmq_object_is_rendered(chart):
     docs = render(chart)
     names = [f"{doc['kind']}/{doc['metadata']['name']}" for doc in docs]
     assert not [name for name in names if "message-queue" in name or "rabbitmq" in name]
-    assert [name for name in names if name.startswith("StatefulSet/")] == [f"StatefulSet/{REDIS_SERVICE}"]
+    assert [name for name in names if name.startswith("StatefulSet/")] == []
+    assert f"Deployment/{REDIS_SERVICE}" in names
 
 
-def test_port_follows_the_redis_service_port(chart):
-    env = broker_env(render(chart, "redis.master.service.ports.redis=6380"))
+def test_port_follows_the_valkey_service_port(chart):
+    env = broker_env(render(chart, "redis.service.port=6380"))
     for workload in WORKLOADS:
         assert ("INFRAHUB_BROKER_PORT", "6380") in env[workload], workload
 
 
-def test_driver_is_set_without_the_bundled_redis(chart):
+def test_driver_is_set_without_the_bundled_valkey(chart):
     env = broker_env(render(chart, "redis.enabled=false"))
     for workload in WORKLOADS:
         assert env[workload] == [("INFRAHUB_BROKER_DRIVER", "redis")], workload

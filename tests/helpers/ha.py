@@ -99,17 +99,25 @@ def image_overrides(environ=None) -> tuple[dict, dict]:
     return neo4j, enterprise
 
 
-def _neo4j_pin(staged_infrahub: Path) -> dict:
+def _pin(staged_infrahub: Path, name: str) -> dict:
     chart = yaml.safe_load((staged_infrahub / "Chart.yaml").read_text())
-    return next(item for item in chart["dependencies"] if item["name"] == "neo4j")
+    return next(item for item in chart["dependencies"] if item["name"] == name)
+
+
+def _neo4j_pin(staged_infrahub: Path) -> dict:
+    return _pin(staged_infrahub, "neo4j")
+
+
+def dependency_chart(staged_infrahub: Path, name: str) -> Path:
+    """Select exactly the chart pinned by Chart.yaml, including upgrade branches."""
+    path = staged_infrahub / "charts" / f"{name}-{_pin(staged_infrahub, name)['version']}.tgz"
+    if not path.is_file():
+        raise FileNotFoundError(f"Staged {name} dependency missing: {path}")
+    return path
 
 
 def neo4j_dependency(staged_infrahub: Path) -> Path:
-    """Select exactly the chart pinned by Chart.yaml, including upgrade branches."""
-    path = staged_infrahub / "charts" / f"neo4j-{_neo4j_pin(staged_infrahub)['version']}.tgz"
-    if not path.is_file():
-        raise FileNotFoundError(f"Staged Neo4j dependency missing: {path}")
-    return path
+    return dependency_chart(staged_infrahub, "neo4j")
 
 
 def pull_neo4j_chart(staged_infrahub: Path, version: str, destination: Path) -> Path:

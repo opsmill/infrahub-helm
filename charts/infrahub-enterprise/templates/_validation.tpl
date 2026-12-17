@@ -8,12 +8,13 @@
 
   {{- $errors := list }}
 
-  {{- if and (not $hasRedisUrl) (eq (trim $redisHost) "example-infrahub-cache-master") }}
-    {{- $errors = append $errors "infrahub.prefect-server.backgroundServices.messaging.redis.host still has the example value 'example-infrahub-cache-master', please set the correct hostname" }}
+  {{- /* hasPrefix also catches example-infrahub-cache-master, the example of the presets before Valkey. */}}
+  {{- if and (not $hasRedisUrl) (hasPrefix "example-infrahub-cache" (trim $redisHost)) }}
+    {{- $errors = append $errors (printf "infrahub.prefect-server.backgroundServices.messaging.redis.host still has the example value '%s', please set the correct hostname" (trim $redisHost)) }}
   {{- end }}
 
-  {{- if contains "example-infrahub-cache-master" $docketUrl }}
-    {{- $errors = append $errors "infrahub.prefect-server.backgroundServices.messaging.docket.url still has the example hostname 'example-infrahub-cache-master', please set the correct hostname (format: 'redis://<host>:<port>/<db>', e.g. 'redis://infrahub-cache-master:6379/2')" }}
+  {{- if contains "example-infrahub-cache" $docketUrl }}
+    {{- $errors = append $errors "infrahub.prefect-server.backgroundServices.messaging.docket.url still has the example hostname 'example-infrahub-cache', please set the correct hostname (format: 'redis://<host>:<port>/<db>', e.g. 'redis://infrahub-cache:6379/2')" }}
   {{- end }}
 
   {{- if gt (len $errors) 0 }}

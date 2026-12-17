@@ -30,6 +30,7 @@ from tests.helpers.ha import (
     chart_metadata,
     image_overrides,
     kubectl,
+    dependency_chart,
     neo4j_dependency,
     neo4j_release,
     wait_for_topology,
@@ -40,13 +41,13 @@ from tests.helpers.ha_services import (
     CNPG_RELEASE,
     MINIO_CHART,
     MINIO_RELEASE,
-    REDIS_CHART,
-    REDIS_RELEASE,
+    VALKEY_RELEASE,
+    ChartSource,
     SPREAD_PODS,
     apply_when_admitted,
     helm_release,
     wait_for_postgres,
-    wait_for_redis_master,
+    wait_for_valkey_master,
 )
 from tests.helpers.tls import (
     create_certificate_authority,
@@ -105,7 +106,7 @@ def helm_install(
     Kubernetes default is 600s — as a *terminal failure* and aborts, even though
     the rollout is still making progress and our ``--timeout`` is far larger. On
     a cold/loaded CI runner the Infrahub stack (neo4j, prefect + postgres,
-    redis, then the server + task-worker) routinely needs more than
+    valkey, then the server + task-worker) routinely needs more than
     600s just to pull images and start, so ``helm --wait`` fails spuriously and
     the whole test errors out during setup. Instead we let helm apply the chart
     and then wait for readiness ourselves with ``wait_for_workloads``, which
@@ -477,9 +478,11 @@ def install_infrahub_ha(vcluster, staged_charts, neo4j_values, request, tmp_path
     """Return a coroutine that installs the HA deployment from a given Neo4j chart.
 
     The deployment follows the high availability guide of the Infrahub
-    documentation: Redis with Sentinel, MinIO in distributed mode, a PostgreSQL
-    cluster of CloudNativePG for the task manager, and Infrahub Enterprise with
-    the small preset. Neo4j runs the three members of the test.
+    documentation: MinIO in distributed mode, a PostgreSQL cluster of
+    CloudNativePG for the task manager, and Infrahub Enterprise with the small
+    preset. In place of the guide's Bitnami Redis with Sentinel, it runs Valkey
+    with Sentinel from the chart that the `infrahub` chart pins. Neo4j runs the
+    three members of the test.
 
     The namespace and the release names are fixed, so a pytest run can hold only
     one HA deployment.
@@ -548,7 +551,10 @@ def install_infrahub_ha(vcluster, staged_charts, neo4j_values, request, tmp_path
         for member in MEMBERS:
             neo4j_release(kubeconfig, member, neo4j_chart, neo4j_values)
         helm_release(
-            kubeconfig, REDIS_RELEASE, REDIS_CHART, (FIXTURES_DIR / "redis-ha-values.yaml",)
+            kubeconfig,
+            VALKEY_RELEASE,
+            ChartSource(str(dependency_chart(staged_charts["infrahub"], "valkey"))),
+            (FIXTURES_DIR / "valkey-ha-values.yaml",),
         )
         helm_release(kubeconfig, CNPG_RELEASE, CNPG_CHART)
         # Last, because Helm waits for the Job that creates the bucket, a post-install hook.
@@ -558,7 +564,7 @@ def install_infrahub_ha(vcluster, staged_charts, neo4j_values, request, tmp_path
         wait_for_workloads(namespace=HA_NAMESPACE, kubeconfig=kubeconfig)
         await apply_when_admitted(kubeconfig, FIXTURES_DIR / "taskmanagerdb.yaml")
         await wait_for_topology(kubeconfig)
-        await wait_for_redis_master(kubeconfig)
+        await wait_for_valkey_master(kubeconfig)
         await wait_for_postgres(kubeconfig)
 
         helm_install(

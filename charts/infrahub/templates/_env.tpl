@@ -2,9 +2,9 @@
 Define default env variables if required.
 
 Message bus: Infrahub defaults to the rabbitmq driver and the chart installs no
-RabbitMQ, so INFRAHUB_BROKER_DRIVER=redis is set even when the bundled Redis is
+RabbitMQ, so INFRAHUB_BROKER_DRIVER=redis is set even when the bundled Valkey is
 disabled. The address and the port of the message bus point at the bundled
-Redis, like those of the cache. A variable in the env map of the pod replaces
+Valkey, like those of the cache. A variable in the env map of the pod replaces
 the value that the chart sets.
 */}}
 {{- define "infrahub-helm.infrahubDemoData.defaultEnv" -}}
@@ -34,19 +34,19 @@ the value that the chart sets.
 {{- end }}
 {{- if and (not .Values.infrahubDemoData.env.INFRAHUB_BROKER_ADDRESS) .Values.redis.enabled }}
 - name: INFRAHUB_BROKER_ADDRESS
-  value: "{{ include "common.names.fullname" .Subcharts.redis }}-master"
+  value: "{{ include "valkey.fullname" .Subcharts.redis }}"
 {{- end }}
 {{- if and (not .Values.infrahubDemoData.env.INFRAHUB_BROKER_PORT) .Values.redis.enabled }}
 - name: INFRAHUB_BROKER_PORT
-  value: "{{ .Values.redis.master.service.ports.redis }}"
+  value: "{{ .Values.redis.service.port }}"
 {{- end }}
 {{- if and (not .Values.infrahubDemoData.env.INFRAHUB_CACHE_ADDRESS) .Values.redis.enabled }}
 - name: INFRAHUB_CACHE_ADDRESS
-  value: "{{ include "common.names.fullname" .Subcharts.redis }}-master"
+  value: "{{ include "valkey.fullname" .Subcharts.redis }}"
 {{- end }}
 {{- if and (not .Values.infrahubDemoData.env.INFRAHUB_CACHE_PORT) .Values.redis.enabled }}
 - name: INFRAHUB_CACHE_PORT
-  value: "{{ .Values.redis.master.service.ports.redis }}"
+  value: "{{ .Values.redis.service.port }}"
 {{- end }}
 {{- end }}
 
@@ -77,19 +77,19 @@ the value that the chart sets.
 {{- end }}
 {{- if and (not .Values.infrahubServer.infrahubServer.env.INFRAHUB_BROKER_ADDRESS) .Values.redis.enabled }}
 - name: INFRAHUB_BROKER_ADDRESS
-  value: "{{ include "common.names.fullname" .Subcharts.redis }}-master"
+  value: "{{ include "valkey.fullname" .Subcharts.redis }}"
 {{- end }}
 {{- if and (not .Values.infrahubServer.infrahubServer.env.INFRAHUB_BROKER_PORT) .Values.redis.enabled }}
 - name: INFRAHUB_BROKER_PORT
-  value: "{{ .Values.redis.master.service.ports.redis }}"
+  value: "{{ .Values.redis.service.port }}"
 {{- end }}
 {{- if and (not .Values.infrahubServer.infrahubServer.env.INFRAHUB_CACHE_ADDRESS) .Values.redis.enabled }}
 - name: INFRAHUB_CACHE_ADDRESS
-  value: "{{ include "common.names.fullname" .Subcharts.redis }}-master"
+  value: "{{ include "valkey.fullname" .Subcharts.redis }}"
 {{- end }}
 {{- if and (not .Values.infrahubServer.infrahubServer.env.INFRAHUB_CACHE_PORT) .Values.redis.enabled }}
 - name: INFRAHUB_CACHE_PORT
-  value: "{{ .Values.redis.master.service.ports.redis }}"
+  value: "{{ .Values.redis.service.port }}"
 {{- end }}
 {{- end }}
 
@@ -120,19 +120,19 @@ the value that the chart sets.
 {{- end }}
 {{- if and (not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_BROKER_ADDRESS) .Values.redis.enabled }}
 - name: INFRAHUB_BROKER_ADDRESS
-  value: "{{ include "common.names.fullname" .Subcharts.redis }}-master"
+  value: "{{ include "valkey.fullname" .Subcharts.redis }}"
 {{- end }}
 {{- if and (not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_BROKER_PORT) .Values.redis.enabled }}
 - name: INFRAHUB_BROKER_PORT
-  value: "{{ .Values.redis.master.service.ports.redis }}"
+  value: "{{ .Values.redis.service.port }}"
 {{- end }}
 {{- if and (not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_CACHE_ADDRESS) .Values.redis.enabled }}
 - name: INFRAHUB_CACHE_ADDRESS
-  value: "{{ include "common.names.fullname" .Subcharts.redis }}-master"
+  value: "{{ include "valkey.fullname" .Subcharts.redis }}"
 {{- end }}
 {{- if and (not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_CACHE_PORT) .Values.redis.enabled }}
 - name: INFRAHUB_CACHE_PORT
-  value: "{{ .Values.redis.master.service.ports.redis }}"
+  value: "{{ .Values.redis.service.port }}"
 {{- end }}
 {{- end }}
 

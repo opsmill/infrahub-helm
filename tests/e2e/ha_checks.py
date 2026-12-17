@@ -26,15 +26,15 @@ from tests.helpers.ha import (
 from tests.helpers.ha_services import (
     MINIO_MEMBERS,
     MINIO_STATEFULSET,
-    REDIS_STATEFULSET,
+    VALKEY_STATEFULSET,
     SPREAD_PODS,
     pod_restarts,
     postgres_instances,
     postgres_status,
     wait_for_postgres,
     wait_for_postgres_markers,
-    wait_for_redis_master,
-    wait_for_redis_replica,
+    wait_for_valkey_master,
+    wait_for_valkey_replica,
     write_postgres_marker,
 )
 from tests.helpers.utils import (
@@ -141,8 +141,8 @@ def _assert_not_restarted(kubeconfig: str, before: dict, component: str) -> None
     )
 
 
-async def check_redis_master_loss_and_recovery(kubeconfig: str) -> None:
-    """Delete the Redis master pod, as the guide does to validate Sentinel failover.
+async def check_valkey_master_loss_and_recovery(kubeconfig: str) -> None:
+    """Delete the Valkey master pod, as the guide does to validate a Redis Sentinel failover.
 
     The guide states that Infrahub then follows the promoted master without a
     restart of its pods, and so do Prefect messaging and Docket.
@@ -150,27 +150,27 @@ async def check_redis_master_loss_and_recovery(kubeconfig: str) -> None:
     async with infrahub_api(kubeconfig) as url:
         await wait_for_infrahub_branch_ready(url, INFRAHUB_ADMIN_TOKEN)
         original = await seed_infrahub_data(url, INFRAHUB_ADMIN_TOKEN)
-        master = await wait_for_redis_master(kubeconfig)
+        master = await wait_for_valkey_master(kubeconfig)
         before = pod_restarts(kubeconfig)
         # The pre-stop hook of the chart asks Sentinel to fail over before the master stops.
         kubectl(kubeconfig, "delete", "pod", master, "--timeout=180s")
-        promoted = await wait_for_redis_master(kubeconfig, replicas=1, previous=master)
-        print(f"Deleted the Redis master {master}; Sentinel promoted {promoted}")
+        promoted = await wait_for_valkey_master(kubeconfig, replicas=1, previous=master)
+        print(f"Deleted the Valkey master {master}; Sentinel promoted {promoted}")
 
-        # Branch creation takes a lock, runs a Prefect flow and stores its result in Redis.
+        # Branch creation takes a lock, runs a Prefect flow and stores its result in Valkey.
         await wait_for_infrahub_branch_ready(url, INFRAHUB_ADMIN_TOKEN)
         await verify_infrahub_data(url, INFRAHUB_ADMIN_TOKEN, original)
         after_failover = await seed_infrahub_data(url, INFRAHUB_ADMIN_TOKEN)
         await verify_infrahub_data(url, INFRAHUB_ADMIN_TOKEN, after_failover)
 
-        kubectl(kubeconfig, "rollout", "status", f"statefulset/{REDIS_STATEFULSET}", "--timeout=300s")
-        current = await wait_for_redis_master(kubeconfig, replicas=2)
-        await wait_for_redis_replica(kubeconfig, master, current)
+        kubectl(kubeconfig, "rollout", "status", f"statefulset/{VALKEY_STATEFULSET}", "--timeout=300s")
+        current = await wait_for_valkey_master(kubeconfig, replicas=2)
+        await wait_for_valkey_replica(kubeconfig, master, current)
         await wait_for_infrahub_branch_ready(url, INFRAHUB_ADMIN_TOKEN)
         for data in (original, after_failover):
             await verify_infrahub_data(url, INFRAHUB_ADMIN_TOKEN, data)
     print(pod_summary(kubeconfig))
-    _assert_not_restarted(kubeconfig, before, "Redis")
+    _assert_not_restarted(kubeconfig, before, "Valkey")
 
 
 async def _wait_for_postgres_marker_write(kubeconfig: str, marker: str, timeout: int = 180) -> None:
