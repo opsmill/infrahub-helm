@@ -16,11 +16,6 @@ import yaml
 
 NAMESPACE = "infrahub-ha"
 MEMBERS = ("neo4j-ha-1", "neo4j-ha-2", "neo4j-ha-3")
-REPLICATED_SERVICES = (
-    "service=infrahub-server",
-    "service=infrahub-task-worker",
-    "infrahub/service=task-manager",
-)
 _VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-(\d+))?")
 
 

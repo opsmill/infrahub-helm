@@ -1,6 +1,6 @@
 ---
 # yamllint disable rule:truthy rule:line-length
-name: "Enterprise Neo4j HA E2E"
+name: "Enterprise HA E2E"
 on:
   pull_request:
     paths:
@@ -44,7 +44,7 @@ jobs:
         with:
           submodules: true
       - uses: ./.github/actions/setup-e2e
-      - name: Test Neo4j HA placement, writer loss and recovery
+      - name: Test HA placement and the failover of Neo4j, Redis, PostgreSQL and MinIO
         env:
           NEO4J_DOCKER_IMAGE: ${{ inputs.neo4j_image }}
           PREFECT_DOCKER_IMAGE: ${{ inputs.prefect_image }}

@@ -1,0 +1,22 @@
+# development/k8s/minio-values.yaml of opsmill/infrahub, which the high availability guide of the
+# Infrahub documentation installs as the release "objectstore". Keep the two files identical.
+global:
+  security:
+    allowInsecureImages: true
+image:
+  repository: bitnamilegacy/minio
+mode: distributed
+statefulset:
+  replicaCount: 3
+  drivesPerNode: 2
+auth:
+  rootUser: admin
+  rootPassword: password
+provisioning:
+  enabled: true
+  buckets:
+    - name: infrahub-data
+podAntiAffinityPreset: hard
+volumePermissions:
+  image:
+    repository: bitnamilegacy/os-shell
