@@ -20,6 +20,12 @@ Using environment variables is also possible and recommended to set or override 
 It is possible to use Kubernetes secrets to configure credentials required by Infrahub such as the database credentials.
 The `envFromExistingSecret` parameter is available to pass environment variables from Kubernetes secrets.
 
+## Message bus
+
+Infrahub runs its message bus on the Redis that the `infrahub` chart installs for the cache, with the `redis` driver of the message bus. The chart does not install RabbitMQ. The message bus uses database 0 of the Redis, like the cache. The size presets point Prefect messaging at the same Redis, on databases 1 and 2.
+
+The [Message bus section of the `infrahub` chart](https://github.com/opsmill/infrahub-helm/tree/stable/charts/infrahub#message-bus) lists the variables that the chart sets, and the variables to set for your own Redis 7.2 or later. In this chart, the values are under the `infrahub` key, for example `infrahub.redis.enabled` and `infrahub.infrahubServer.infrahubServer.env`.
+
 ## Prerequisites
 
 - Kubernetes 1.12+
@@ -71,7 +77,7 @@ Use the overlay only on a cluster that assigns a uid of its own. Plain Kubernete
 
 | Repository | Name | Version |
 |------------|------|---------|
-| oci://registry.opsmill.io/opsmill/chart | infrahub | 4.39.4 |
+| oci://registry.opsmill.io/opsmill/chart | infrahub | 5.0.0 |
 
 ## Values
 
