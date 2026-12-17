@@ -31,13 +31,12 @@ built from the `feature/v3-develop` branch.
 
 ## The chart is not published yet
 
-The chart is not in the registry until an Infrahub Sync release whose image holds the Prefect
-server, the start check and `/usr/bin/tini` is published. The chart starts every Sync container
-with `/usr/bin/tini -g --`, so a container from an earlier image, such as 3.0.0a5, fails to
-start. Until then, install the chart from a checkout of this repository: replace
-`oci://registry.opsmill.io/opsmill/chart/infrahub-sync` with `charts/infrahub-sync` in the
-commands below. The chart's `appVersion` is still 3.0.0a5, so also set `image.repository` and
-`image.tag` to a Sync image that holds the Prefect server, the start check and `/usr/bin/tini`.
+The chart is not in the registry yet. Until it is, install it from a checkout of this repository:
+replace `oci://registry.opsmill.io/opsmill/chart/infrahub-sync` with `charts/infrahub-sync` in
+the commands below. The chart's `appVersion`, 3.0.0a8, is the first Sync pre-release that holds
+everything the chart needs: the Prefect server, the start check, `/usr/bin/tini`, local accounts,
+stored credentials and adapters installed from Git. The chart starts every Sync container with
+`/usr/bin/tini -g --`, so a container from an earlier image, such as 3.0.0a5, fails to start.
 
 ## Access to the Sync image
 
@@ -110,6 +109,32 @@ the `worker` account.
 The chart checks the key and the worker token at render time when it creates the Secret. With
 `credentials.existingSecret`, the Sync API checks them at start and does not start when a value
 breaks a rule; its message names the variable.
+
+## Adapters
+
+Infrahub Sync includes the Infrahub adapter only. An Adapter Manager or an administrator installs
+every other adapter, such as the NetBox adapter, from a Git repository with
+`infrahub-sync adapters install`. The chart sets up the places where those installs run:
+
+- The Sync API and the worker install adapter versions into `/var/lib/infrahub-sync-unpack`, a
+  directory that allows compiled code. The chart mounts an `emptyDir` volume on disk there, not a
+  memory-backed one. The worker also receives `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`. With an
+  `emptyDir` volume, the worker installs the active versions again after each pod restart. Set
+  `worker.adapters.persistence.enabled` to keep them on a volume claim of its own. Do not share
+  one `ReadWriteMany` volume between worker pods on several nodes, because the locks on the
+  installed versions do not hold across nodes.
+- The Sync API and the worker read the locked wheels of an adapter from the public package index,
+  `https://pypi.org/simple/`. Set `runtime.indexUrl` and `runtime.extraIndexUrls` for another
+  index. For an index that needs a password, create a Secret that holds a `netrc` file and name it
+  in `runtime.netrcSecret.name`. Any installed adapter can read that file, so use an account that
+  can only read the index.
+- `proxy.httpProxy`, `proxy.httpsProxy` and `proxy.noProxy` set the proxy variables of the Sync
+  API and the worker. The chart adds the Services of the release, `localhost` and `127.0.0.1` to
+  `NO_PROXY`. Add the object store endpoint when `s3.endpointUrl` is set, and the sources and
+  destinations that a run reaches directly.
+
+The Sync API and the worker need network access to the Git repository of each adapter source and
+to the package indexes. Limit it with a network policy that allows those hosts.
 
 ## Install example
 
@@ -229,7 +254,7 @@ kubectl -n infrahub-sync port-forward svc/infrahub-sync-api 8000:8000
 | objectStore.podLabels | object | `{}` | Pod labels |
 | objectStore.resources | object | `{}` | Resource requests and limits |
 | objectStore.tolerations | list | `[]` | Tolerations |
-| podSecurityContext | object | `{"runAsGroup":10001,"runAsNonRoot":true,"runAsUser":10001,"seccompProfile":{"type":"RuntimeDefault"}}` | Pod security context of the Sync pods |
+| podSecurityContext | object | `{"fsGroup":10001,"runAsGroup":10001,"runAsNonRoot":true,"runAsUser":10001,"seccompProfile":{"type":"RuntimeDefault"}}` | Pod security context of the Sync pods |
 | postgresql | object | `{"adminRole":"postgres","affinity":{},"enabled":true,"image":{"digest":"sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685","repository":"postgres","tag":"16-alpine"},"nodeSelector":{},"persistence":{"size":"10Gi","storageClass":""},"podAnnotations":{},"podLabels":{},"prefectDatabase":"prefect","prefectRole":"prefect","productDatabase":"infrahub_sync","productRole":"infrahub_sync","resources":{},"tolerations":[]}` | The bundled PostgreSQL |
 | postgresql.adminRole | string | `"postgres"` | Administrator role |
 | postgresql.affinity | object | `{}` | Affinity rules |
@@ -259,6 +284,16 @@ kubectl -n infrahub-sync port-forward svc/infrahub-sync-api 8000:8000
 | prefectServer.resources | object | `{}` | Resource requests and limits |
 | prefectServer.tolerations | list | `[]` | Tolerations |
 | prefectServer.uiEnabled | bool | `false` | `PREFECT_UI_ENABLED`. The chart offers no route to the UI |
+| proxy | object | `{"httpProxy":"","httpsProxy":"","noProxy":""}` | Proxy of the Sync API and the worker, for the adapter installs and for the calls of the runs. Empty values set no proxy variable |
+| proxy.httpProxy | string | `""` | `HTTP_PROXY` and `http_proxy` |
+| proxy.httpsProxy | string | `""` | `HTTPS_PROXY` and `https_proxy` |
+| proxy.noProxy | string | `""` | `NO_PROXY` and `no_proxy`: hosts that the proxy must not carry, as a comma-separated list. The chart adds the Services of the release, `localhost` and `127.0.0.1`. Add the object store endpoint of `s3.endpointUrl`, and the sources and destinations that a run reaches directly |
+| runtime | object | `{"extraIndexUrls":[],"indexUrl":"","netrcSecret":{"key":"netrc","name":""}}` | Where the Sync API and the worker install adapter versions from. Every adapter except the Infrahub adapter is installed from a Git repository, and its locked wheels from a package index. Set these values when the cluster cannot reach the public index, `https://pypi.org/simple/` |
+| runtime.extraIndexUrls | list | `[]` | `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS`: additional package indexes, in order. Each follows the rules of `indexUrl` |
+| runtime.indexUrl | string | `""` | `INFRAHUB_SYNC_RUNTIME_INDEX_URL`: the main package index, an `https://` address with no user name, password, query or fragment. Empty means the public index |
+| runtime.netrcSecret | object | `{"key":"netrc","name":""}` | A Secret that holds a `netrc` file with the user name and password of each index host. Any installed adapter can read the file: give it an account that can only read the index |
+| runtime.netrcSecret.key | string | `"netrc"` | Key of the Secret that holds the file. The chart mounts it in the Sync API and the worker and sets `INFRAHUB_SYNC_RUNTIME_NETRC_FILE` to its path |
+| runtime.netrcSecret.name | string | `""` | Name of the existing Secret. Empty means no `netrc` file |
 | s3 | object | `{"addressingStyle":"","bucket":"infrahub-sync","endpointUrl":"","prefix":"infrahub-sync","region":"us-east-1"}` | S3 settings of the Sync processes |
 | s3.addressingStyle | string | `""` | `INFRAHUB_SYNC_S3_ADDRESSING_STYLE`: `path` or `virtual`. Empty means `path` |
 | s3.bucket | string | `"infrahub-sync"` | `INFRAHUB_SYNC_S3_BUCKET` |
@@ -270,7 +305,10 @@ kubectl -n infrahub-sync port-forward svc/infrahub-sync-api 8000:8000
 | serviceAccount.annotations | object | `{}` | Annotations to add to the ServiceAccount |
 | serviceAccount.create | bool | `true` | Create a ServiceAccount |
 | serviceAccount.name | string | `""` | Name of the ServiceAccount (generated if empty) |
-| settings | object | `{"prefectUiUrl":"","runAdmissionTtlSeconds":300,"sessionIdleSeconds":"","workPool":"infrahub-sync","workerHeartbeatSeconds":10,"workerQuerySeconds":10}` | Settings of the Sync processes |
+| settings | object | `{"automaticResume":false,"healthCheckTimeoutSeconds":3,"healthMinWorkers":1,"prefectUiUrl":"","runAdmissionTtlSeconds":300,"sessionIdleSeconds":"","workPool":"infrahub-sync","workerHeartbeatSeconds":10,"workerQuerySeconds":10}` | Settings of the Sync processes |
+| settings.automaticResume | bool | `false` | `INFRAHUB_SYNC_AUTOMATIC_RESUME`, read by the Sync API only. When true, and a write ends as interrupted because Prefect reported its flow run as crashed or its worker stopped sending heartbeats, the Sync API runs `verify` on the run and resumes it without a person |
+| settings.healthCheckTimeoutSeconds | int | `3` | `INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT`: the seconds that `GET /api/health` waits for each component, from 1 to 60 |
+| settings.healthMinWorkers | int | `1` | `INFRAHUB_SYNC_HEALTH_MIN_WORKERS`: `GET /api/health` answers `503` when fewer workers than this number are live |
 | settings.prefectUiUrl | string | `""` | `INFRAHUB_SYNC_PREFECT_UI_URL`: the Prefect UI address that run responses link to. Empty turns the link off |
 | settings.runAdmissionTtlSeconds | int | `300` | `INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS` |
 | settings.sessionIdleSeconds | string | `""` | `INFRAHUB_SYNC_SESSION_IDLE_SECONDS`: the period without activity, in seconds, after which a sign-in session of the Sync API ends. At least 60. Empty means the Sync API's default, 28800 |
@@ -278,7 +316,11 @@ kubectl -n infrahub-sync port-forward svc/infrahub-sync-api 8000:8000
 | settings.workerHeartbeatSeconds | int | `10` | `PREFECT_WORKER_HEARTBEAT_SECONDS` |
 | settings.workerQuerySeconds | int | `10` | `PREFECT_WORKER_QUERY_SECONDS` |
 | waitTimeoutSeconds | int | `600` | How long the init containers of the Prefect server and the bootstrap Job wait for PostgreSQL, the object store and the Prefect server before they fail, in seconds |
-| worker | object | `{"affinity":{},"apiUrl":"","extraEnv":[],"nodeSelector":{},"podAnnotations":{},"podLabels":{},"replicaCount":1,"resources":{},"tolerations":[]}` | The worker |
+| worker | object | `{"adapters":{"persistence":{"enabled":false,"size":"5Gi","storageClass":""}},"affinity":{},"apiUrl":"","extraEnv":[],"nodeSelector":{},"podAnnotations":{},"podLabels":{},"replicaCount":1,"resources":{},"tolerations":[]}` | The worker |
+| worker.adapters | object | `{"persistence":{"enabled":false,"size":"5Gi","storageClass":""}}` | The volume of the adapter versions that the worker installs, mounted at `/var/lib/infrahub-sync-unpack` without `noexec`, which `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` names. The worker loads compiled code from it. Give each worker pod its own volume: the locks on the installed versions do not hold across nodes |
+| worker.adapters.persistence.enabled | bool | `false` | Keep the installed versions on a volume claim, so a restarted pod finds them. When false, the volume is an `emptyDir` and the worker installs the versions again after each restart |
+| worker.adapters.persistence.size | string | `"5Gi"` | Size of the volume claim. One installed version is limited to 256 MiB by default |
+| worker.adapters.persistence.storageClass | string | `""` | Storage class of the volume claim. Empty means the cluster default |
 | worker.affinity | object | `{}` | Affinity rules |
 | worker.apiUrl | string | `""` | `INFRAHUB_SYNC_API_URL`: the address at which the worker reaches the Sync API to read the values of stored credentials. Empty means the Sync API Service of the release, `http://<fullname>-api:<api.service.port>`, which is plain HTTP inside the cluster: the worker token and the credential values cross the pod network unencrypted. The worker also accepts an `https://` address, such as one served by a TLS proxy in front of the Sync API, and trusts the certificates of `caCertificates` |
 | worker.extraEnv | list | `[]` | Additional environment variables (a list of `env` entries) |

@@ -53,6 +53,9 @@ spec:
               value: {{ .Values.settings.workerQuerySeconds | toString | quote }}
             - name: PREFECT_WORKER_HEARTBEAT_SECONDS
               value: {{ .Values.settings.workerHeartbeatSeconds | toString | quote }}
+            {{- include "infrahub-sync.env.runtime" . | nindent 12 }}
+            - name: INFRAHUB_SYNC_ADAPTER_UNPACK_DIR
+              value: /var/lib/infrahub-sync-unpack
             # The worker holds no source or destination credential. For each run, it reads the
             # values of the stored credentials that the run names from the Sync API, at this
             # address, with the token of the `worker` account.
@@ -70,6 +73,17 @@ spec:
           volumeMounts:
             {{- include "infrahub-sync.mounts.scratch" . | nindent 12 }}
             {{- include "infrahub-sync.mounts.ca" . | nindent 12 }}
+            {{- include "infrahub-sync.mounts.netrc" . | nindent 12 }}
+            - name: adapter-unpack
+              mountPath: /var/lib/infrahub-sync-unpack
       volumes:
         {{- include "infrahub-sync.volumes.scratch" . | nindent 8 }}
         {{- include "infrahub-sync.volumes.ca" . | nindent 8 }}
+        {{- include "infrahub-sync.volumes.netrc" . | nindent 8 }}
+        - name: adapter-unpack
+          {{- if $component.adapters.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "infrahub-sync.workerAdaptersClaimName" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}

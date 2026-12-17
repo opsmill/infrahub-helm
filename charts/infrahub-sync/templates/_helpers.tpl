@@ -279,6 +279,73 @@ tmpfs mounts of docker-compose.yml).
     medium: Memory
 {{- end }}
 
+{{/*
+Where adapter versions are installed from, and the proxy, for the Sync API and the worker. Renders
+nothing for a value that is empty.
+*/}}
+{{- define "infrahub-sync.env.runtime" -}}
+{{- with .Values.runtime.indexUrl }}
+- name: INFRAHUB_SYNC_RUNTIME_INDEX_URL
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.runtime.extraIndexUrls }}
+- name: INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS
+  value: {{ join " " . | quote }}
+{{- end }}
+{{- if .Values.runtime.netrcSecret.name }}
+- name: INFRAHUB_SYNC_RUNTIME_NETRC_FILE
+  value: {{ printf "/etc/infrahub-sync/netrc/%s" .Values.runtime.netrcSecret.key | quote }}
+{{- end }}
+{{- if or .Values.proxy.httpProxy .Values.proxy.httpsProxy }}
+{{- $internal := list
+  (include "infrahub-sync.componentName" (dict "context" . "component" "api"))
+  (include "infrahub-sync.componentName" (dict "context" . "component" "prefect-server"))
+  (include "infrahub-sync.componentName" (dict "context" . "component" "object-store"))
+  (include "infrahub-sync.componentName" (dict "context" . "component" "postgresql"))
+  ".svc" ".cluster.local" "localhost" "127.0.0.1" }}
+{{- $noProxy := join "," (concat (compact (list .Values.proxy.noProxy)) $internal) }}
+{{- range $name := list "HTTP_PROXY" "http_proxy" }}
+- name: {{ $name }}
+  value: {{ $.Values.proxy.httpProxy | quote }}
+{{- end }}
+{{- range $name := list "HTTPS_PROXY" "https_proxy" }}
+- name: {{ $name }}
+  value: {{ $.Values.proxy.httpsProxy | quote }}
+{{- end }}
+{{- range $name := list "NO_PROXY" "no_proxy" }}
+- name: {{ $name }}
+  value: {{ $noProxy | quote }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/*
+The `netrc` Secret volume and its read-only mount, only when `runtime.netrcSecret.name` is set.
+*/}}
+{{- define "infrahub-sync.volumes.netrc" -}}
+{{- if .Values.runtime.netrcSecret.name }}
+- name: runtime-netrc
+  secret:
+    secretName: {{ .Values.runtime.netrcSecret.name | quote }}
+    defaultMode: 0440
+{{- end }}
+{{- end }}
+
+{{- define "infrahub-sync.mounts.netrc" -}}
+{{- if .Values.runtime.netrcSecret.name }}
+- name: runtime-netrc
+  mountPath: /etc/infrahub-sync/netrc
+  readOnly: true
+{{- end }}
+{{- end }}
+
+{{/*
+Name of the volume claim of the worker's installed adapter versions.
+*/}}
+{{- define "infrahub-sync.workerAdaptersClaimName" -}}
+{{- include "infrahub-sync.componentName" (dict "context" . "component" "worker-adapters") }}
+{{- end }}
+
 {{- define "infrahub-sync.mounts.scratch" -}}
 - name: scratch-home
   mountPath: /var/lib/infrahub-sync

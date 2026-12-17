@@ -30,13 +30,12 @@ built from the `feature/v3-develop` branch.
 
 ## The chart is not published yet
 
-The chart is not in the registry until an Infrahub Sync release whose image holds the Prefect
-server, the start check and `/usr/bin/tini` is published. The chart starts every Sync container
-with `/usr/bin/tini -g --`, so a container from an earlier image, such as 3.0.0a5, fails to
-start. Until then, install the chart from a checkout of this repository: replace
-`oci://registry.opsmill.io/opsmill/chart/infrahub-sync` with `charts/infrahub-sync` in the
-commands below. The chart's `appVersion` is still 3.0.0a5, so also set `image.repository` and
-`image.tag` to a Sync image that holds the Prefect server, the start check and `/usr/bin/tini`.
+The chart is not in the registry yet. Until it is, install it from a checkout of this repository:
+replace `oci://registry.opsmill.io/opsmill/chart/infrahub-sync` with `charts/infrahub-sync` in
+the commands below. The chart's `appVersion`, 3.0.0a8, is the first Sync pre-release that holds
+everything the chart needs: the Prefect server, the start check, `/usr/bin/tini`, local accounts,
+stored credentials and adapters installed from Git. The chart starts every Sync container with
+`/usr/bin/tini -g --`, so a container from an earlier image, such as 3.0.0a5, fails to start.
 
 ## Access to the Sync image
 
@@ -109,6 +108,32 @@ the `worker` account.
 The chart checks the key and the worker token at render time when it creates the Secret. With
 `credentials.existingSecret`, the Sync API checks them at start and does not start when a value
 breaks a rule; its message names the variable.
+
+## Adapters
+
+Infrahub Sync includes the Infrahub adapter only. An Adapter Manager or an administrator installs
+every other adapter, such as the NetBox adapter, from a Git repository with
+`infrahub-sync adapters install`. The chart sets up the places where those installs run:
+
+- The Sync API and the worker install adapter versions into `/var/lib/infrahub-sync-unpack`, a
+  directory that allows compiled code. The chart mounts an `emptyDir` volume on disk there, not a
+  memory-backed one. The worker also receives `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`. With an
+  `emptyDir` volume, the worker installs the active versions again after each pod restart. Set
+  `worker.adapters.persistence.enabled` to keep them on a volume claim of its own. Do not share
+  one `ReadWriteMany` volume between worker pods on several nodes, because the locks on the
+  installed versions do not hold across nodes.
+- The Sync API and the worker read the locked wheels of an adapter from the public package index,
+  `https://pypi.org/simple/`. Set `runtime.indexUrl` and `runtime.extraIndexUrls` for another
+  index. For an index that needs a password, create a Secret that holds a `netrc` file and name it
+  in `runtime.netrcSecret.name`. Any installed adapter can read that file, so use an account that
+  can only read the index.
+- `proxy.httpProxy`, `proxy.httpsProxy` and `proxy.noProxy` set the proxy variables of the Sync
+  API and the worker. The chart adds the Services of the release, `localhost` and `127.0.0.1` to
+  `NO_PROXY`. Add the object store endpoint when `s3.endpointUrl` is set, and the sources and
+  destinations that a run reaches directly.
+
+The Sync API and the worker need network access to the Git repository of each adapter source and
+to the package indexes. Limit it with a network policy that allows those hosts.
 
 ## Install example
 

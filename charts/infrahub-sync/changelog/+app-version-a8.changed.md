@@ -1,0 +1,1 @@
+The chart deploys Infrahub Sync 3.0.0a8 by default: `appVersion` changes from 3.0.0a5 to 3.0.0a8. The image tag no longer needs an override for the Prefect server, the start check and `/usr/bin/tini`.

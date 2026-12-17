@@ -88,6 +88,13 @@ spec:
             {{- end }}
             - name: PREFECT_WORKER_QUERY_SECONDS
               value: {{ .Values.settings.workerQuerySeconds | toString | quote }}
+            - name: INFRAHUB_SYNC_AUTOMATIC_RESUME
+              value: {{ .Values.settings.automaticResume | toString | quote }}
+            - name: INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT
+              value: {{ .Values.settings.healthCheckTimeoutSeconds | toString | quote }}
+            - name: INFRAHUB_SYNC_HEALTH_MIN_WORKERS
+              value: {{ .Values.settings.healthMinWorkers | toString | quote }}
+            {{- include "infrahub-sync.env.runtime" . | nindent 12 }}
             {{- with .Values.settings.prefectUiUrl }}
             - name: INFRAHUB_SYNC_PREFECT_UI_URL
               value: {{ . | toString | quote }}
@@ -123,6 +130,15 @@ spec:
           volumeMounts:
             {{- include "infrahub-sync.mounts.scratch" . | nindent 12 }}
             {{- include "infrahub-sync.mounts.ca" . | nindent 12 }}
+            {{- include "infrahub-sync.mounts.netrc" . | nindent 12 }}
+            # The Sync API installs the Infrahub adapter here, so the directory allows compiled
+            # code: a volume on disk, not memory.
+            - name: adapter-unpack
+              mountPath: /var/lib/infrahub-sync-unpack
       volumes:
         {{- include "infrahub-sync.volumes.scratch" . | nindent 8 }}
         {{- include "infrahub-sync.volumes.ca" . | nindent 8 }}
+        {{- include "infrahub-sync.volumes.netrc" . | nindent 8 }}
+        - name: adapter-unpack
+          emptyDir:
+            sizeLimit: 512Mi

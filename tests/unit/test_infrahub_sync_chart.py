@@ -495,7 +495,7 @@ def test_rr01_release_holds_exactly_these_workloads(valid_values):
     assert re.fullmatch(rf"{FULLNAME}-bootstrap-[0-9a-f]{{8}}", jobs.pop())
 
 
-@pytest.mark.parametrize(("tag", "expected_tag"), [("", "3.0.0a5"), ("3.1.0", "3.1.0")])
+@pytest.mark.parametrize(("tag", "expected_tag"), [("", "3.0.0a8"), ("3.1.0", "3.1.0")])
 def test_rr02_sync_containers_use_the_sync_image(valid_values, tag, expected_tag):
     valid_values["image"] = {"repository": "registry.example.com/sync", "tag": tag}
     documents = render(valid_values)
@@ -558,6 +558,7 @@ def test_rr06_sync_pods_mount_only_scratch_and_ca(ca_values, component, with_ca)
         volume
         for volume in pod_spec(document)["volumes"]
         if volume["name"] not in ENSURE_DATABASES_VOLUMES
+        and volume["name"] != "adapter-unpack"
     ]
     scratch = [volume for volume in volumes if "emptyDir" in volume]
     others = [volume for volume in volumes if "emptyDir" not in volume]
@@ -1508,3 +1509,85 @@ def test_bad_route_values_are_refused(existing_secret_values, values, names):
     error = render(existing_secret_values, expect_failure=True)
     for name in names:
         assert name in error
+
+
+def container_env(document):
+    return {
+        entry["name"]: entry.get("value")
+        for container in containers(document)
+        for entry in container.get("env", [])
+    }
+
+
+def adapter_volume(document):
+    return next(
+        volume
+        for volume in pod_spec(document)["volumes"]
+        if volume["name"] == "adapter-unpack"
+    )
+
+
+def test_adapter_volumes_allow_compiled_code(valid_values):
+    documents = render(valid_values)
+    api = workload(documents, "api")
+    worker = workload(documents, "worker")
+    # Neither is memory-backed: a tmpfs is mounted noexec by the runtime of some clusters.
+    assert adapter_volume(api) == {"name": "adapter-unpack", "emptyDir": {"sizeLimit": "512Mi"}}
+    assert adapter_volume(worker) == {"name": "adapter-unpack", "emptyDir": {}}
+    assert container_env(worker)["INFRAHUB_SYNC_ADAPTER_UNPACK_DIR"] == "/var/lib/infrahub-sync-unpack"
+    assert "INFRAHUB_SYNC_ADAPTER_UNPACK_DIR" not in container_env(api)
+    assert all(document["kind"] != "PersistentVolumeClaim" for document in documents)
+
+
+def test_worker_adapter_volume_can_be_a_claim(valid_values):
+    valid_values["worker"] = {
+        "adapters": {"persistence": {"enabled": True, "size": "8Gi", "storageClass": "fast"}}
+    }
+    documents = render(valid_values)
+    claim = next(d for d in documents if d["kind"] == "PersistentVolumeClaim")
+    assert claim["metadata"]["name"] == f"{FULLNAME}-worker-adapters"
+    assert claim["spec"]["accessModes"] == ["ReadWriteOnce"]
+    assert claim["spec"]["storageClassName"] == "fast"
+    assert claim["spec"]["resources"]["requests"]["storage"] == "8Gi"
+    assert adapter_volume(workload(documents, "worker")) == {
+        "name": "adapter-unpack",
+        "persistentVolumeClaim": {"claimName": claim["metadata"]["name"]},
+    }
+
+
+def test_api_settings_default_to_the_sync_defaults(valid_values):
+    env = container_env(workload(render(valid_values), "api"))
+    assert env["INFRAHUB_SYNC_AUTOMATIC_RESUME"] == "false"
+    assert env["INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT"] == "3"
+    assert env["INFRAHUB_SYNC_HEALTH_MIN_WORKERS"] == "1"
+    for component in ("api", "worker"):
+        env = container_env(workload(render(valid_values), component))
+        assert not {"HTTP_PROXY", "INFRAHUB_SYNC_RUNTIME_INDEX_URL"} & set(env)
+
+
+def test_runtime_indexes_netrc_and_proxy_reach_the_api_and_the_worker(valid_values):
+    valid_values["runtime"] = {
+        "indexUrl": "https://pypi.example.com/simple/",
+        "extraIndexUrls": ["https://a.example.com/simple/", "https://b.example.com/simple/"],
+        "netrcSecret": {"name": "index-netrc", "key": "netrc"},
+    }
+    valid_values["proxy"] = {"httpsProxy": "http://proxy:3128", "noProxy": "git.example.com"}
+    documents = render(valid_values)
+    for component in ("api", "worker"):
+        document = workload(documents, component)
+        env = container_env(document)
+        assert env["INFRAHUB_SYNC_RUNTIME_INDEX_URL"] == "https://pypi.example.com/simple/"
+        assert env["INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS"] == (
+            "https://a.example.com/simple/ https://b.example.com/simple/"
+        )
+        assert env["INFRAHUB_SYNC_RUNTIME_NETRC_FILE"] == "/etc/infrahub-sync/netrc/netrc"
+        assert env["HTTPS_PROXY"] == env["https_proxy"] == "http://proxy:3128"
+        assert env["HTTP_PROXY"] == env["http_proxy"] == ""
+        assert env["NO_PROXY"] == env["no_proxy"]
+        no_proxy = env["NO_PROXY"].split(",")
+        assert no_proxy[0] == "git.example.com"
+        assert f"{FULLNAME}-api" in no_proxy and "localhost" in no_proxy
+        assert {"name": "runtime-netrc", "secret": {"secretName": "index-netrc", "defaultMode": 0o440}} in pod_spec(document)["volumes"]
+    # The bootstrap Job and the Prefect server install no adapter.
+    for component in ("bootstrap", "prefect-server"):
+        assert "INFRAHUB_SYNC_RUNTIME_INDEX_URL" not in container_env(workload(documents, component))
