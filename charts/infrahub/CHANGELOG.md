@@ -1,3 +1,21 @@
+## [infrahub-4.39.4](https://github.com/opsmill/infrahub-helm/releases/tag/infrahub-4.39.4) - 2026-11-26
+
+### Fixed
+
+- Bumped the bundled `infrahub-backup` subchart to `1.7.1`. It runs the [infrahub-backup 2.6.1](https://github.com/opsmill/infrahub-backup/releases/tag/v2.6.1) image, which has the Neo4j 2026.05.0 tools. The 2.6.0 image had the Neo4j 2025.10.1 tools and refused to back up the Neo4j 2026.05.0 server that this chart deploys.
+
+## [infrahub-4.39.2](https://github.com/opsmill/infrahub-helm/releases/tag/infrahub-4.39.2) - 2026-11-20
+
+### Security
+
+- Neo4j now starts with the Java option `-XX:-UseBASE64Intrinsics` by default (`neo4j.jvm.additionalJvmArguments`). The option turns off the accelerated Base64 routine of Java, which mitigates [CVE-2026-114938](https://access.redhat.com/security/vulnerabilities/RHSB-2026-018) on x86-64 servers whose processor has AVX-512 VBMI. Upgrading the chart restarts Neo4j, so requests fail until it is back. A list that you set in `neo4j.jvm.additionalJvmArguments` in your own values replaces the default list: add the option to your list.
+
+## [infrahub-4.39.0](https://github.com/opsmill/infrahub-helm/releases/tag/infrahub-4.39.0) - 2026-11-16
+
+### Changed
+
+- Bumped the bundled `infrahub-backup` subchart to `1.7.0`. It runs the [infrahub-backup 2.6.0](https://github.com/opsmill/infrahub-backup/releases/tag/v2.6.0) image, which backs up and restores a Neo4j Enterprise or PostgreSQL database that runs outside the Infrahub namespace. It adds the `infrahub-backup.externalDatabase` values for these databases, and `infrahub-backup.restore.options.neo4jClusterOnlineTimeout`, which sets how long a restore into a Neo4j cluster waits for the database to come online. A restore by `restore.storage.s3.key` now also sets the S3 bucket, prefix and endpoint, so its credentials must be able to write to the bucket when the Neo4j database is external.
+
 ## [infrahub-4.38.0](https://github.com/opsmill/infrahub-helm/releases/tag/infrahub-4.38.0) - 2026-11-10
 
 ### Changed

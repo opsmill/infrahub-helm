@@ -112,6 +112,12 @@ neo4j:
   config:
     dbms.security.auth_minimum_password_length: "4"
     dbms.security.procedures.unrestricted: apoc.*
+  # -- Java options added to the Neo4j JVM. The default turns off the accelerated Base64
+  # routine of Java, which mitigates CVE-2026-114938 on x86-64 servers whose processor has
+  # AVX-512 VBMI. A list in your own values replaces this list, so keep the option in it.
+  jvm:
+    additionalJvmArguments:
+      - "-XX:-UseBASE64Intrinsics"
   logInitialPassword: false
 
 # ----------- Infrahub Task Worker -----------
@@ -120,6 +126,11 @@ infrahubTaskWorker:
   replicas: 2
   # -- Revision history limit for the task worker Deployment
   revisionHistoryLimit: 10
+  # -- Update strategy of the task worker Deployment. With `maxUnavailable: 0`, Kubernetes removes a running task worker only after a new one is ready, whatever the number of replicas. Helm merges the strategy in your values with this one, so to use `Recreate`, also set `rollingUpdate` to `null`.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
   # -- Resources request and limit to apply for the task worker
   resources: {}
   # -- Priority class name for the task worker pods
@@ -162,7 +173,6 @@ infrahubTaskWorker:
       INFRAHUB_WORKFLOW_PORT: 4200
       PREFECT_API_URL: "http://prefect-server:4200/api"
       PREFECT_WORKER_QUERY_SECONDS: 3
-      PREFECT_AGENT_QUERY_INTERVAL: 3
     # -- Image pull policy for the task worker
     imagePullPolicy: Always
     # -- Image registry to use for the task worker
@@ -178,6 +188,15 @@ infrahubTaskWorker:
     extraVolumes: []
     # -- Extra volumeMounts for the task worker pod
     extraVolumeMounts: []
+    # -- Readiness probe of the task worker. When `args` contain `--with-healthcheck`, the task worker serves `/health` on port 8080 and answers it with 200 only once its startup has finished, unless it is still waiting for the Prefect server at start. A new task worker that stops at startup then never becomes ready, and a rolling update keeps the running task workers. A started task worker answers 503 when it has not polled the Prefect server for 30 polling intervals. The chart adds the probe only when `args` contain `--with-healthcheck`. If you set `PREFECT_WORKER_WEBSERVER_PORT`, set `httpGet.port` to the same value. Helm merges the probe in your values with this one, so to use another check than `httpGet`, also set `httpGet` to `null`. To remove the probe, set it to `null` in a values file.
+    readinessProbe:
+      httpGet:
+        path: /health
+        port: 8080
+      initialDelaySeconds: 10
+      periodSeconds: 5
+      timeoutSeconds: 5
+      failureThreshold: 3
 
 # ----------- Infrahub Server -----------
 infrahubServer:
@@ -410,7 +429,7 @@ prefect-server:
     prefect:
       image:
         repository: registry.opsmill.io/opsmill/infrahub
-        prefectTag: 1.12.1
+        prefectTag: 1.12.6
   server:
     command:
       - /usr/bin/tini
