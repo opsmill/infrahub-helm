@@ -134,8 +134,9 @@ Valkey with Sentinel instead, from the chart that the `infrahub` chart bundles,
 with the topology of the guide: a master and two replicas on distinct nodes.
 `valkey-ha-values.yaml` lists the settings. The Valkey chart runs the three
 Sentinels in pods of their own, and always protects them with a password, so
-every Sentinel URL logs in as the user `sentinel` with that password
-(`sentinel_username` and `sentinel_password`).
+Infrahub, Prefect messaging and Docket log in to Sentinel as the user
+`sentinel` with that password (`sentinel_username` and `sentinel_password` in
+their URLs).
 
 `infrahub-ha-values.yaml` follows the guide's `infrahub-values.yaml`, with the
 differences listed at its top: the URLs name the Sentinel Service of Valkey,

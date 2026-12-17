@@ -21,7 +21,7 @@ The `envFromExistingSecret` parameter is available to pass environment variables
 
 ## Message bus
 
-Infrahub runs its message bus on the Valkey that the `infrahub` chart installs for the cache, with the `redis` driver of the message bus. The chart does not install RabbitMQ. The message bus uses database 0 of Valkey, like the cache. The size presets point Prefect messaging at the same Valkey, on databases 1 and 2: replace their example host, `example-infrahub-cache`, with the Valkey Service, `<release>-cache`.
+Infrahub runs its message bus on the Valkey that the `infrahub` chart installs for the cache, with the `redis` driver of the message bus. The chart does not install RabbitMQ. The message bus uses database 0 of Valkey, like the cache. The size presets point Prefect messaging at the same Valkey, on databases 1 and 2. In `infrahub.prefect-server.backgroundServices.messaging.redis.host` and `infrahub.prefect-server.backgroundServices.messaging.docket.url`, replace their example host, `example-infrahub-cache`, with the Valkey Service, `<release>-cache`.
 
 The [Message bus section of the `infrahub` chart](https://github.com/opsmill/infrahub-helm/tree/stable/charts/infrahub#message-bus) lists the variables that the chart sets, and the variables to set for your own Redis 7.2 or later. In this chart, the values are under the `infrahub` key, for example `infrahub.redis.enabled` and `infrahub.infrahubServer.infrahubServer.env`.
 
@@ -61,7 +61,7 @@ The chart offers the ability to configure persistence for the database and other
 
 ## OpenShift
 
-The chart pins a uid/gid on most pods (1000 for Infrahub and Prefect, 7474 for Neo4j, 1001 for the Bitnami sub-charts). OpenShift's default `restricted-v2` SCC rejects those: it assigns a uid from the range allocated to the namespace instead. `values.openshift.yaml` clears them all. It also moves what the Infrahub image leaves unwritable for an arbitrary uid onto storage the SCC's fsGroup makes writable: `/prom_shared`, `/opt/infrahub/git`, and the home directory, which holds Prefect's `.prefect` directory and the global git configuration the task worker writes at startup. Without a writable git configuration, the task worker cannot apply `git.tls_ca_file` or `git.tls_insecure`, and cloning from an HTTPS remote behind a private CA fails certificate verification. Layer the overlay after a config preset:
+The chart pins a uid/gid on most pods (1000 for Infrahub, Prefect and Valkey, 7474 for Neo4j, 1001 for the Bitnami PostgreSQL chart). OpenShift's default `restricted-v2` SCC rejects those: it assigns a uid from the range allocated to the namespace instead. `values.openshift.yaml` clears them all. It also moves what the Infrahub image leaves unwritable for an arbitrary uid onto storage the SCC's fsGroup makes writable: `/prom_shared`, `/opt/infrahub/git`, and the home directory, which holds Prefect's `.prefect` directory and the global git configuration the task worker writes at startup. Without a writable git configuration, the task worker cannot apply `git.tls_ca_file` or `git.tls_insecure`, and cloning from an HTTPS remote behind a private CA fails certificate verification. Layer the overlay after a config preset:
 
 ```sh
 helm install infrahub-enterprise path/to/infrahub-enterprise/chart \
@@ -70,7 +70,7 @@ helm install infrahub-enterprise path/to/infrahub-enterprise/chart \
 
 Pass it as a values file. `--set <key>=null` is ignored by Helm 3, which keeps the chart default, and overriding a security context with `{}` never works on either Helm version because Helm merges maps. Helm 3 also prints a `cannot overwrite table with non table` warning for each cleared block; it is cosmetic, the block is still dropped.
 
-Use the overlay only on a cluster that assigns a uid of its own. Plain Kubernetes does not: with the security contexts gone, every container falls back to the uid baked into its image, which for the Neo4j and Bitnami images is root, and Neo4j refuses to start.
+Use the overlay only on a cluster that assigns a uid of its own. Plain Kubernetes does not: with the security contexts gone, every container falls back to the uid baked into its image, which for the Neo4j and Valkey images is root: Neo4j refuses to start, and Kubernetes does not start the Valkey container, which the Valkey chart marks `runAsNonRoot`.
 
 {{ template "chart.maintainersSection" . }}
 
