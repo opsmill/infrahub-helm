@@ -81,8 +81,6 @@ infrahub:
                   infrahub/service: task-manager-background-svc
               topologyKey: kubernetes.io/hostname
     secret:
-      create: true
-      name: ""
       username: prefect
       password: prefect
       host: taskmanagerdb-rw

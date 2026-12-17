@@ -27,6 +27,7 @@ from tests.helpers.ha_services import (
     MINIO_MEMBERS,
     MINIO_STATEFULSET,
     REDIS_STATEFULSET,
+    SPREAD_PODS,
     pod_restarts,
     postgres_instances,
     postgres_status,
@@ -263,11 +264,17 @@ async def check_api_servers_share_object_storage(kubeconfig: str) -> None:
     content = f"helm-ha-shared-{uuid.uuid4()}"
     async with infrahub_api(kubeconfig) as url:
         identifier = await _wait_for_stored_object(url, content)
+    selector, expected = SPREAD_PODS["infrahub-server"]
     pods = json.loads(
-        kubectl(kubeconfig, "get", "pods", "-l", "service=infrahub-server", "-o", "json")
+        kubectl(
+            kubeconfig, "get", "pods", "-l", selector,
+            "--field-selector=status.phase=Running", "-o", "json",
+        )
     )["items"]
-    for pod in pods:
-        async with portforward_pod(kubeconfig, NAMESPACE, pod["metadata"]["name"], 8000) as url:
+    names = [pod["metadata"]["name"] for pod in pods]
+    assert len(names) == expected, f"Expected {expected} running API servers, got {names}"
+    for name in names:
+        async with portforward_pod(kubeconfig, NAMESPACE, name, 8000) as url:
             await _wait_for_object(url, identifier, content, timeout=60)
 
 
