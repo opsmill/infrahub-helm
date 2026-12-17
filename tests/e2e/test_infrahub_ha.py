@@ -1,6 +1,6 @@
 """The stack of the high availability guide: placement of every replicated
 service, shared object storage, and the loss and recovery of the Neo4j writer,
-the Redis master, the PostgreSQL primary and a MinIO node.
+the Valkey master, the PostgreSQL primary and a MinIO node.
 
 Each failover test ends once the stack has recovered, so the next one starts
 from a healthy deployment.
@@ -12,7 +12,7 @@ from tests.e2e.ha_checks import (
     check_api_servers_share_object_storage,
     check_object_storage_node_loss_and_recovery,
     check_postgresql_primary_loss_and_recovery,
-    check_redis_master_loss_and_recovery,
+    check_valkey_master_loss_and_recovery,
     check_writer_loss_and_recovery,
 )
 from tests.helpers.ha_services import (
@@ -55,8 +55,8 @@ async def test_neo4j_writer_loss_and_recovery(infrahub_ha_k8s):
     await check_writer_loss_and_recovery(infrahub_ha_k8s)
 
 
-async def test_redis_master_loss_and_recovery(infrahub_ha_k8s):
-    await check_redis_master_loss_and_recovery(infrahub_ha_k8s)
+async def test_valkey_master_loss_and_recovery(infrahub_ha_k8s):
+    await check_valkey_master_loss_and_recovery(infrahub_ha_k8s)
 
 
 async def test_postgresql_primary_loss_and_recovery(infrahub_ha_k8s):

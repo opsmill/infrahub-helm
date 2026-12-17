@@ -119,20 +119,32 @@ in the `infrahub-ha` namespace:
 | Service | Release and chart | Values |
 |---------|-------------------|--------|
 | Neo4j | `neo4j-ha-1` to `neo4j-ha-3`, the Neo4j chart that `charts/infrahub/Chart.yaml` pins | `neo4j-ha-values.yaml` |
-| Redis with Sentinel, 3 nodes | `cache`, Bitnami `redis` 19.5.2 | `redis-ha-values.yaml` |
+| Valkey with Sentinel, 3 Valkey and 3 Sentinel pods | `cache`, the Valkey chart that `charts/infrahub/Chart.yaml` pins | `valkey-ha-values.yaml` |
 | MinIO in distributed mode, 3 nodes | `objectstore`, Bitnami `minio` 15.0.5 | `minio-ha-values.yaml` |
 | PostgreSQL of the task manager, 3 instances | `cnpg`, `cloudnative-pg` 0.23.2, and a `Cluster` | `taskmanagerdb.yaml` |
 | Infrahub Enterprise | `infrahub-ha`, the local chart with the small preset | `infrahub-ha-values.yaml` |
 
-`redis-ha-values.yaml`, `minio-ha-values.yaml` and `taskmanagerdb.yaml` are
-copies of the files in `development/k8s/` of opsmill/infrahub, which the guide
-shows; keep them identical. `taskmanagerdb.yaml` only drops the namespace of the
-guide, `infrahub`, so that it applies to `infrahub-ha`. `infrahub-ha-values.yaml` follows the guide's
-`infrahub-values.yaml`, with the differences listed at its top: the message bus
-runs on Redis Sentinel with the redis driver (`INFRAHUB_BROKER_URL`), because
-this chart has no RabbitMQ, and the Neo4j members are those of the test. The
-guide still installs RabbitMQ for the message bus. Infrahub runs 3 API servers,
-3 task workers and 3 Prefect servers, each on a distinct node.
+`minio-ha-values.yaml` and `taskmanagerdb.yaml` are copies of the files in
+`development/k8s/` of opsmill/infrahub, which the guide shows; keep them
+identical. `taskmanagerdb.yaml` only drops the namespace of the guide,
+`infrahub`, so that it applies to `infrahub-ha`.
+
+The guide installs Redis with Sentinel from the Bitnami chart. The test installs
+Valkey with Sentinel instead, from the chart that the `infrahub` chart bundles,
+with the topology of the guide: a master and two replicas on distinct nodes.
+`valkey-ha-values.yaml` lists the settings. The Valkey chart runs the three
+Sentinels in pods of their own, and always protects them with a password, so
+Infrahub, Prefect messaging and Docket log in to Sentinel as the user
+`sentinel` with that password (`sentinel_username` and `sentinel_password` in
+their URLs).
+
+`infrahub-ha-values.yaml` follows the guide's `infrahub-values.yaml`, with the
+differences listed at its top: the URLs name the Sentinel Service of Valkey,
+`cache-valkey-sentinel`, the message bus runs on Valkey with the redis driver
+(`INFRAHUB_BROKER_URL`), because this chart has no RabbitMQ, and the Neo4j
+members are those of the test. The guide still installs RabbitMQ for the message
+bus. Infrahub runs 3 API servers, 3 task workers and 3 Prefect servers, each on
+a distinct node.
 
 Each Neo4j member uses a 2 GiB persistent volume and requests 500m CPU and 2 GiB
 of memory. On a machine with 8 CPUs and 16 GiB of memory, the three Kubernetes
@@ -155,11 +167,11 @@ once the stack has recovered, so the next one starts from a healthy deployment.
 - `test_api_servers_share_object_storage` stores an object through the storage
   API of Infrahub and reads it through each API server pod.
 - `test_neo4j_writer_loss_and_recovery`, described below.
-- `test_redis_master_loss_and_recovery` deletes the pod of the Redis master,
-  the way the guide validates a Sentinel failover. The pre-stop hook of the
+- `test_valkey_master_loss_and_recovery` deletes the pod of the Valkey master,
+  the way the guide validates a Redis Sentinel failover. The pre-stop hook of the
   chart asks Sentinel to fail over before the pod stops. The test waits for the
   Sentinels to name another master, then creates a branch, which takes a lock,
-  runs a Prefect flow and stores its result in Redis, and writes and reads a
+  runs a Prefect flow and stores its result in Valkey, and writes and reads a
   tag. After the pod returns, it checks that the former master replicates from
   the new one. Last, it checks that no pod of the API servers, the task workers
   or Prefect was replaced or restarted, as the guide states.
@@ -193,7 +205,7 @@ the member it checks cluster recovery and both tags, verifies that the new pod
 uses the same PVC UID, and directly reads both markers from that member over
 Bolt to verify catch-up.
 
-The Neo4j, Redis and MinIO tests stop a member gracefully, and the PostgreSQL
+The Neo4j, Valkey and MinIO tests stop a member gracefully, and the PostgreSQL
 test stops the primary with a one-second grace period. No test stops a whole
 Kubernetes node, simulates a network partition, or stops an API server, a task
 worker or a Prefect server.

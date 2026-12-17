@@ -27,8 +27,15 @@ infrahub:
       server.memory.pagecache.size: "1G"
       server.cypher.parallel.worker_limit: "4"
   redis:
-    master:
-      resourcesPreset: "small"
+    resources:
+      requests:
+        cpu: "500m"
+        memory: 512Mi
+        ephemeral-storage: 50Mi
+      limits:
+        cpu: "750m"
+        memory: 768Mi
+        ephemeral-storage: 2Gi
   prefect-server:
     postgresql:
       primary:
@@ -55,10 +62,10 @@ infrahub:
       runAsSeparateDeployment: true
       messaging:
         redis:
-          host: "example-infrahub-cache-master" # Set correct hostname
+          host: "example-infrahub-cache" # Set correct hostname
           db: 1
         docket:
-          url: "redis://example-infrahub-cache-master:6379/2" # Set correct hostname
+          url: "redis://example-infrahub-cache:6379/2" # Set correct hostname
       args:
         - sh
         - -c

@@ -16,16 +16,20 @@ Using environment variables is also possible and recommended to set or override 
 It is possible to use Kubernetes secrets to configure credentials required by Infrahub such as the database credentials.
 The `envFromExistingSecret` parameter is available to pass environment variables from Kubernetes secrets.
 
+## Valkey server for the cache and the message bus
+
+The chart installs Valkey for the cache and the message bus of Infrahub (`redis.enabled`), from the [official Valkey chart](https://github.com/valkey-io/valkey-helm/tree/valkey-1.1.1/valkey). The values under the `redis` key are those of the Valkey chart. By default, Valkey runs in one pod of the Deployment `<release>-cache`, behind the Service of the same name.
+
 ## Message bus
 
-Infrahub runs its message bus on the Redis that the chart installs for the cache (`redis.enabled`), with the `redis` driver of the message bus. The chart does not install RabbitMQ. It sets these variables on the API server, the task workers, the upgrade job and the demo data job:
+Infrahub runs its message bus on the Valkey that the chart installs for the cache (`redis.enabled`), with the `redis` driver of the message bus. The chart does not install RabbitMQ. It sets these variables on the API server, the task workers, the upgrade job and the demo data job:
 
 - `INFRAHUB_BROKER_DRIVER=redis`, also when `redis.enabled` is false, because Infrahub uses the `rabbitmq` driver by default.
-- `INFRAHUB_BROKER_ADDRESS` and `INFRAHUB_BROKER_PORT`, set to the Service of the bundled Redis (`<release>-cache-master` by default) and to `redis.master.service.ports.redis`, only when `redis.enabled` is true.
+- `INFRAHUB_BROKER_ADDRESS` and `INFRAHUB_BROKER_PORT`, set to the Service of the bundled Valkey (`<release>-cache` by default) and to `redis.service.port`, only when `redis.enabled` is true.
 
 A variable that you set in `infrahubServer.infrahubServer.env`, `infrahubTaskWorker.infrahubTaskWorker.env` or `infrahubDemoData.env` replaces the value that the chart sets. The upgrade job uses the variables of the API server. A variable in a Secret of `envFromExistingSecrets` does not replace it, because Kubernetes gives `env` precedence over `envFrom`.
 
-The `redis` driver is experimental in Infrahub and needs Redis 7.2 or later. The message bus uses database 0 of the Redis, like the cache, and prefixes its keys with `INFRAHUB_BROKER_NAMESPACE` (`infrahub` by default). The bundled Redis has no persistent volume (`redis.master.persistence.enabled: false`), so the messages that wait in Redis are lost when the Redis pod is replaced.
+The `redis` driver is experimental in Infrahub and needs Redis 7.2 or later. The message bus uses database 0 of Valkey, like the cache, and prefixes its keys with `INFRAHUB_BROKER_NAMESPACE` (`infrahub` by default). The bundled Valkey has no persistent volume (`redis.persistence.enabled: false`), so the messages that wait in Valkey are lost when the Valkey pod is replaced.
 
 ### Your own Redis
 

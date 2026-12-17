@@ -10,12 +10,12 @@ Run it on demand against a local Docker + vcluster setup with::
 
 The overlay exists because OpenShift's ``restricted-v2`` SCC rejects a pod that
 pins runAsUser/runAsGroup/fsGroup outside the namespace's allocated range, and
-the charts pin 1000 (Infrahub, Prefect), 7474 (Neo4j) and 1001 (Bitnami). A
+the charts pin 1000 (Infrahub, Prefect, Valkey), 7474 (Neo4j) and 1001 (Bitnami). A
 vcluster has no SCC, so the two halves are checked separately: the rendered
 manifests must carry no pinned id, and the stack must still run once an
 arbitrary uid is assigned — which the SCC-simulation fixture stands in for.
 Deploying the overlay *without* that simulation would leave every container on
-its image's own uid (root for Neo4j and the Bitnami charts), which is not a
+its image's own uid (root for Neo4j and Valkey), which is not a
 configuration OpenShift can produce.
 """
 

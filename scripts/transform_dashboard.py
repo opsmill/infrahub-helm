@@ -11,8 +11,8 @@ docker-compose dev stack. Two patterns don't carry over to Kubernetes:
 
 2. The label *values* differ because Bitnami / community subcharts pick
    container names independent of the docker-compose service names. The
-   Neo4j chart's container is called `neo4j`, not `database`; the redis
-   chart's container is `redis`, not `cache`; and so on.
+   Neo4j chart's container is called `neo4j`, not `database`; the Valkey
+   chart's container is `valkey`, not `cache`; and so on.
 
 This script rewrites both the label names and the docker-compose-specific
 filter values to their K8s equivalents. It runs on stdin → stdout (or in
@@ -53,7 +53,7 @@ LABEL_REWRITES: list[tuple[str, str]] = [
 # rewrite panel titles or unrelated text.
 VALUE_REWRITES: dict[str, str] = {
     "database": "neo4j",
-    "cache": "redis",
+    "cache": "valkey",
     "message-queue": "rabbitmq",
     "task-manager-db": "postgresql",
     # infrahub-server / infrahub-task-worker / prefect-server are identical

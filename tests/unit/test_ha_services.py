@@ -5,14 +5,14 @@ from tests.helpers.ha_services import (
     master_ready,
     parse_info,
     postgres_primary,
-    redis_member,
+    valkey_member,
     write_postgres_marker,
 )
 
 INFO_REPLICATION = """# Replication\r
 role:master\r
 connected_slaves:2\r
-slave0:ip=cache-redis-node-1.cache-redis-headless.infrahub-ha.svc.cluster.local,port=6379,state=online\r
+slave0:ip=cache-valkey-1.cache-valkey-headless.infrahub-ha.svc.cluster.local,port=6379,state=online\r
 master_failover_state:no-failover\r
 """
 
@@ -21,20 +21,22 @@ def test_parse_info_reads_fields_and_skips_sections():
     fields = parse_info(INFO_REPLICATION)
     assert fields["role"] == "master"
     assert fields["connected_slaves"] == "2"
-    assert fields["slave0"].startswith("ip=cache-redis-node-1.")
+    assert fields["slave0"].startswith("ip=cache-valkey-1.")
     assert "# Replication" not in fields
 
 
-def test_redis_member_reads_the_announced_host_name():
-    host = "cache-redis-node-2.cache-redis-headless.infrahub-ha.svc.cluster.local"
-    assert redis_member(host) == "cache-redis-node-2"
-    assert redis_member("cache-redis-node-0") == "cache-redis-node-0"
+def test_valkey_member_reads_the_announced_host_name():
+    host = "cache-valkey-2.cache-valkey-headless.infrahub-ha.svc.cluster.local"
+    assert valkey_member(host) == "cache-valkey-2"
+    assert valkey_member("cache-valkey-0") == "cache-valkey-0"
 
 
-@pytest.mark.parametrize("address", ["10.244.1.7", "cache-redis-node-3.cache-redis-headless", ""])
-def test_redis_member_rejects_an_address_that_is_not_a_member(address):
+@pytest.mark.parametrize(
+    "address", ["10.244.1.7", "cache-valkey-3.cache-valkey-headless", "cache-valkey-sentinel-0", ""]
+)
+def test_valkey_member_rejects_an_address_that_is_not_a_member(address):
     with pytest.raises(ValueError):
-        redis_member(address)
+        valkey_member(address)
 
 
 def test_master_needs_the_master_role_and_enough_replicas():

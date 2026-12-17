@@ -68,16 +68,15 @@ prefect-server:
       resourcesPreset: none
 
 redis:
-  master:
-    startupProbe:
-      enabled: true
-      initialDelaySeconds: 1
-      periodSeconds: 2
-      timeoutSeconds: 2
-      failureThreshold: 120
-    readinessProbe:
-      initialDelaySeconds: 1
-      periodSeconds: 2
-      timeoutSeconds: 2
-      failureThreshold: 120
-    resourcesPreset: none
+  startupProbe:
+    initialDelaySeconds: 1
+    periodSeconds: 2
+    timeoutSeconds: 2
+    failureThreshold: 120
+  readinessProbe:
+    initialDelaySeconds: 1
+    periodSeconds: 2
+    timeoutSeconds: 2
+    failureThreshold: 120
+  # Drops the resources of the chart, as the other services of this file do.
+  resources: null
