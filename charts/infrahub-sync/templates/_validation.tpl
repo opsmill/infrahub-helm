@@ -91,6 +91,9 @@ of the base64 alphabet followed by one `=`.
 {{- fail "settings.sessionIdleSeconds must be a whole number of at least 60, or empty for the Sync API's default of 28800" }}
 {{- end }}
 {{- end }}
+{{- if and .Values.worker.adapters.persistence.enabled (gt (int .Values.worker.replicaCount) 1) }}
+{{- fail "worker.adapters.persistence.enabled requires worker.replicaCount 1: every worker pod would mount the same ReadWriteOnce claim, which attaches to one node only, so a worker on another node would not start. Leave worker.adapters.persistence.enabled false to give each worker pod its own volume" }}
+{{- end }}
 {{- if and .Values.objectStore.enabled .Values.s3.endpointUrl }}
 {{- fail "s3.endpointUrl must be empty when objectStore.enabled is true: the bundled object store is the endpoint. Set objectStore.enabled to false to use another S3-compatible store" }}
 {{- end }}

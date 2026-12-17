@@ -253,6 +253,22 @@ def test_bad_worker_api_url_is_refused(existing_secret_values, url):
     assert "worker.apiUrl must be an http:// or https:// address" in error
 
 
+def test_worker_claim_with_several_workers_is_refused(existing_secret_values):
+    existing_secret_values["worker"] = {
+        "replicaCount": 2,
+        "adapters": {"persistence": {"enabled": True}},
+    }
+    error = render(existing_secret_values, expect_failure=True)
+    assert "worker.adapters.persistence.enabled requires worker.replicaCount 1" in error
+
+
+def test_several_workers_get_a_volume_each(existing_secret_values):
+    existing_secret_values["worker"] = {"replicaCount": 3}
+    documents = render(existing_secret_values)
+    assert all(document["kind"] != "PersistentVolumeClaim" for document in documents)
+    assert workload(documents, "worker")["spec"]["replicas"] == 3
+
+
 def test_bad_addressing_style_is_refused(existing_secret_values):
     existing_secret_values["objectStore"] = {"enabled": False}
     existing_secret_values["s3"] = {

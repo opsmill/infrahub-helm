@@ -120,9 +120,10 @@ every other adapter, such as the NetBox adapter, from a Git repository with
   directory that allows compiled code. The chart mounts an `emptyDir` volume on disk there, not a
   memory-backed one. The worker also receives `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`. With an
   `emptyDir` volume, the worker installs the active versions again after each pod restart. Set
-  `worker.adapters.persistence.enabled` to keep them on a volume claim of its own. Do not share
-  one `ReadWriteMany` volume between worker pods on several nodes, because the locks on the
-  installed versions do not hold across nodes.
+  `worker.adapters.persistence.enabled` to keep them on a volume claim of its own. The claim is
+  `ReadWriteOnce` and every worker pod would mount it, so the chart refuses it with a
+  `worker.replicaCount` above 1. Do not share one `ReadWriteMany` volume between worker pods on
+  several nodes, because the locks on the installed versions do not hold across nodes.
 - The Sync API and the worker read the locked wheels of an adapter from the public package index,
   `https://pypi.org/simple/`. Set `runtime.indexUrl` and `runtime.extraIndexUrls` for another
   index. For an index that needs a password, create a Secret that holds a `netrc` file and name it
@@ -318,7 +319,7 @@ kubectl -n infrahub-sync port-forward svc/infrahub-sync-api 8000:8000
 | waitTimeoutSeconds | int | `600` | How long the init containers of the Prefect server and the bootstrap Job wait for PostgreSQL, the object store and the Prefect server before they fail, in seconds |
 | worker | object | `{"adapters":{"persistence":{"enabled":false,"size":"5Gi","storageClass":""}},"affinity":{},"apiUrl":"","extraEnv":[],"nodeSelector":{},"podAnnotations":{},"podLabels":{},"replicaCount":1,"resources":{},"tolerations":[]}` | The worker |
 | worker.adapters | object | `{"persistence":{"enabled":false,"size":"5Gi","storageClass":""}}` | The volume of the adapter versions that the worker installs, mounted at `/var/lib/infrahub-sync-unpack` without `noexec`, which `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` names. The worker loads compiled code from it. Give each worker pod its own volume: the locks on the installed versions do not hold across nodes |
-| worker.adapters.persistence.enabled | bool | `false` | Keep the installed versions on a volume claim, so a restarted pod finds them. When false, the volume is an `emptyDir` and the worker installs the versions again after each restart |
+| worker.adapters.persistence.enabled | bool | `false` | Keep the installed versions on a volume claim, so a restarted pod finds them. When false, the volume is an `emptyDir` and the worker installs the versions again after each restart. Requires `worker.replicaCount` 1: the claim is `ReadWriteOnce`, and every worker pod would mount it |
 | worker.adapters.persistence.size | string | `"5Gi"` | Size of the volume claim. One installed version is limited to 256 MiB by default |
 | worker.adapters.persistence.storageClass | string | `""` | Storage class of the volume claim. Empty means the cluster default |
 | worker.affinity | object | `{}` | Affinity rules |

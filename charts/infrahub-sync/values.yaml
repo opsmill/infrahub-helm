@@ -267,7 +267,8 @@ worker:
     persistence:
       # -- Keep the installed versions on a volume claim, so a restarted pod finds them. When
       # false, the volume is an `emptyDir` and the worker installs the versions again after
-      # each restart
+      # each restart. Requires `worker.replicaCount` 1: the claim is `ReadWriteOnce`, and every
+      # worker pod would mount it
       enabled: false
       # -- Size of the volume claim. One installed version is limited to 256 MiB by default
       size: 5Gi

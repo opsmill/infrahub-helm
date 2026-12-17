@@ -119,9 +119,10 @@ every other adapter, such as the NetBox adapter, from a Git repository with
   directory that allows compiled code. The chart mounts an `emptyDir` volume on disk there, not a
   memory-backed one. The worker also receives `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`. With an
   `emptyDir` volume, the worker installs the active versions again after each pod restart. Set
-  `worker.adapters.persistence.enabled` to keep them on a volume claim of its own. Do not share
-  one `ReadWriteMany` volume between worker pods on several nodes, because the locks on the
-  installed versions do not hold across nodes.
+  `worker.adapters.persistence.enabled` to keep them on a volume claim of its own. The claim is
+  `ReadWriteOnce` and every worker pod would mount it, so the chart refuses it with a
+  `worker.replicaCount` above 1. Do not share one `ReadWriteMany` volume between worker pods on
+  several nodes, because the locks on the installed versions do not hold across nodes.
 - The Sync API and the worker read the locked wheels of an adapter from the public package index,
   `https://pypi.org/simple/`. Set `runtime.indexUrl` and `runtime.extraIndexUrls` for another
   index. For an index that needs a password, create a Secret that holds a `netrc` file and name it
