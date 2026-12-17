@@ -53,6 +53,8 @@ INFRAHUB_PODS = (
     "infrahub/service=task-manager",
     "infrahub/service=task-manager-background-svc",
 )
+
+
 class SpreadPods(NamedTuple):
     """Pods that the guide requires on distinct nodes."""
 
@@ -83,7 +85,10 @@ EXEC_TIMEOUT = 60
 def helm_release(
     kubeconfig: str, release: str, source: ChartSource, values_files: tuple[Path, ...] = ()
 ) -> None:
-    """Install a release without waiting, so that the releases of the deployment start together."""
+    """Install a release without waiting for its pods, so that the releases start together.
+
+    Helm still waits for the Jobs of the chart's hooks.
+    """
     command = ["helm", "upgrade", "--install", release, source.chart, "--version", source.version]
     if source.repo:
         command += ["--repo", source.repo]
@@ -128,7 +133,10 @@ def pod_restarts(kubeconfig: str, selectors: tuple[str, ...] = INFRAHUB_PODS) ->
 
 
 async def _poll(probe, *, timeout: int, describe: str):
-    """Call `probe` every 5 seconds until it returns a value other than None."""
+    """Call `probe` every 5 seconds until it returns a value other than None.
+
+    An unexpected reply from a pod that is stopping or starting is retried like a failed command.
+    """
     deadline = time.monotonic() + timeout
     last = None
     while time.monotonic() < deadline:
@@ -138,6 +146,8 @@ async def _poll(probe, *, timeout: int, describe: str):
                 return result
         except RETRYABLE_ERRORS as exc:
             last = command_error(exc)
+        except (AssertionError, ValueError) as exc:
+            last = str(exc)
         await asyncio.sleep(5)
     raise AssertionError(f"{describe} after {timeout} seconds: {last}")
 
