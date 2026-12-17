@@ -12,6 +12,11 @@ reads, and check the start check (FR-007b):
   container started. It may precede the record by the few seconds its start check takes.
 - The Sync API answers the same way.
 
+After the install and after the upgrades, the test also checks `/api/health`, and that the Sync
+API and the worker can write and execute a file in `/var/lib/infrahub-sync-unpack`, where they
+install adapter versions: a volume mounted `noexec` there refuses every adapter with compiled
+code. A last upgrade turns on `worker.adapters.persistence` and checks the volume claim.
+
 Without the hold, an image without the start check also passed: the bootstrap finished before
 that image's Sync API became ready. The record is compared instead of the Job's
 `completionTime`, because the bootstrap writes the record a few seconds before Kubernetes sets
@@ -43,7 +48,7 @@ HOLD_TIMEOUT_SECONDS = 300
 # start check reads the record about 2 seconds later (measured on minikube). Its `Ready` time
 # may precede the record write by that much.
 WORKER_CHECK_SECONDS = 5
-# How long `/api/status` may take to report a ready worker. A worker that exited before the record
+# How long `/api/health` may take to report a live worker. A worker that exited before the record
 # was written starts again only after its restart back-off, which Kubernetes caps at 300 s.
 WORKER_STATUS_SECONDS = 330
 
@@ -277,7 +282,7 @@ async def wait_for_refusal(release: dict, held_job: str) -> tuple[str, str]:
 
 
 async def check_sync_api(release: dict) -> None:
-    """Check `/api/version`, `/api/me` with the API token, and a ready worker in `/api/status`."""
+    """Check `/api/version`, `/api/me` with the API token, and `/api/health` with a live worker."""
     async with portforward_service(
         release["kubeconfig_path"], release["namespace"], 8000,
         name=f"{release['fullname']}-api", ready_path="/api/version",
@@ -293,17 +298,73 @@ async def check_sync_api(release: dict) -> None:
         assert principal["actor"] == "admin", principal
         assert principal["administrator"] is True, principal
 
-        # The worker reports its heartbeat a few seconds after it starts. A worker that exited
-        # just before the bootstrap wrote its record starts again only after its restart
-        # back-off, which Kubernetes caps at 300 s, so the wait is longer than that cap.
+        # `/api/health` (which replaced `/api/status` in 3.0.0a8) reads every component and the
+        # work pool. It answers 503 while a component is down or fewer than
+        # `settings.healthMinWorkers` workers are live. The worker reports its heartbeat a few
+        # seconds after it starts. A worker that exited just before the bootstrap wrote its record
+        # starts again only after its restart back-off, which Kubernetes caps at 300 s, so the
+        # wait is longer than that cap.
         deadline = time.monotonic() + WORKER_STATUS_SECONDS
-        status = {}
-        while time.monotonic() < deadline:
-            status = (await client.get("/api/status")).raise_for_status().json()
-            if status["worker"]["state"] == "ready":
-                break
+        health = await client.get("/api/health")
+        while health.status_code != 200 and time.monotonic() < deadline:
             await asyncio.sleep(5)
-        assert status["worker"]["state"] == "ready", status
+            health = await client.get("/api/health")
+        assert health.status_code == 200, health.text
+        report = health.json()
+        assert report["status"] == "healthy", report
+        assert report["workers"]["live_workers"] >= 1, report
+
+
+ADAPTER_DIRECTORY = "/var/lib/infrahub-sync-unpack"
+# Writes a script into the adapter directory and runs it: it fails with `PermissionError` when
+# the directory is not writable by the Sync user, and when the volume is mounted `noexec`.
+EXEC_CHECK = (
+    "import os, subprocess, sys, tempfile\n"
+    f"directory = {ADAPTER_DIRECTORY!r}\n"
+    "fd, path = tempfile.mkstemp(dir=directory, suffix='.sh')\n"
+    "os.write(fd, b'#!/bin/sh\\necho exec-ok\\n'); os.close(fd); os.chmod(path, 0o700)\n"
+    "try:\n"
+    "    print(subprocess.run([path], capture_output=True, text=True, check=True).stdout.strip())\n"
+    "finally:\n"
+    "    os.unlink(path)\n"
+)
+
+
+def live_pod(release: dict, component: str) -> dict:
+    """Return the one running pod of this component that is not being deleted."""
+    pods = [
+        pod for pod in json.loads(kubectl(
+            release, "get", "pods", "-l", f"app.kubernetes.io/component={component}", "-o",
+            "json",
+        ))["items"]
+        if not pod["metadata"].get("deletionTimestamp") and pod["status"]["phase"] == "Running"
+    ]
+    assert len(pods) == 1, [pod["metadata"]["name"] for pod in pods]
+    return pods[0]
+
+
+def check_adapter_directories(release: dict) -> None:
+    """Check that the Sync API and the worker can write and execute in the adapter directory."""
+    for component in ("api", "worker"):
+        pod = live_pod(release, component)
+        output = kubectl(
+            release, "exec", pod["metadata"]["name"], "-c", component, "--",
+            "python", "-I", "-c", EXEC_CHECK,
+        )
+        assert output.strip() == "exec-ok", (component, output)
+    worker = live_pod(release, "worker")
+    env = {
+        entry["name"]: entry.get("value")
+        for container in worker["spec"]["containers"]
+        for entry in container.get("env", [])
+    }
+    assert env.get("INFRAHUB_SYNC_ADAPTER_UNPACK_DIR") == ADAPTER_DIRECTORY, env
+
+
+def worker_adapter_volume(release: dict) -> dict:
+    """Return the `adapter-unpack` volume of the current worker pod."""
+    worker = live_pod(release, "worker")
+    return next(v for v in worker["spec"]["volumes"] if v["name"] == "adapter-unpack")
 
 
 async def test_sync_installs_and_upgrades(infrahub_sync_k8s):
@@ -315,6 +376,8 @@ async def test_sync_installs_and_upgrades(infrahub_sync_k8s):
     first_job = jobs[0]
     wait_for_job(release, first_job)
     await check_sync_api(release)
+    check_adapter_directories(release)
+    assert "emptyDir" in worker_adapter_volume(release)
 
     # Upgrade with settings the bootstrap reads: the Job gets a new name (RR-34). The work pool
     # is part of the bootstrap record, so the record no longer matches the new pods (FR-007b).
@@ -353,4 +416,20 @@ async def test_sync_installs_and_upgrades(infrahub_sync_k8s):
             f"the pod became Ready before the bootstrap record: {timeline}"
         )
 
+    await check_sync_api(release)
+
+    # Keep the worker's installed adapter versions on a volume claim. The bootstrap reads none
+    # of the worker values, so no new Job runs; the worker pod is replaced.
+    claim = f"{release['fullname']}-worker-adapters"
+    helm_upgrade(release, "worker.adapters.persistence.enabled=true")
+    kubectl(
+        release, "wait", "--for=jsonpath={.status.phase}=Bound", f"pvc/{claim}",
+        f"--timeout={WAIT}",
+    )
+    wait_for_rollout(release)
+    assert bootstrap_jobs(release) == [new_job]
+    assert worker_adapter_volume(release) == {
+        "name": "adapter-unpack", "persistentVolumeClaim": {"claimName": claim},
+    }
+    check_adapter_directories(release)
     await check_sync_api(release)
