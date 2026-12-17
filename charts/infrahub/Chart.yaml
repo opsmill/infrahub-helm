@@ -43,7 +43,7 @@ dependencies:
     repository: "https://prefecthq.github.io/prefect-helm"
     condition: prefect-server.enabled
   - name: infrahub-backup
-    version: "1.7.1"
+    version: "1.8.0"
     repository: "oci://registry.opsmill.io/opsmill/chart"
     condition: infrahub-backup.enabled
   - name: infrahub-observability

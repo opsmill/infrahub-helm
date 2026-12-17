@@ -81,7 +81,7 @@ The chart offers the ability to configure persistence for the database and other
 | https://prefecthq.github.io/prefect-helm | prefect-server | 2026.10.21032730 |
 | oci://registry-1.docker.io/bitnamicharts | common | 2.23.0 |
 | oci://registry-1.docker.io/bitnamicharts | redis | 19.5.2 |
-| oci://registry.opsmill.io/opsmill/chart | infrahub-backup | 1.7.1 |
+| oci://registry.opsmill.io/opsmill/chart | infrahub-backup | 1.8.0 |
 | oci://registry.opsmill.io/opsmill/chart | infrahub-mcp | 0.2.0 |
 | oci://registry.opsmill.io/opsmill/chart | infrahub-observability | 0.4.0 |
 
