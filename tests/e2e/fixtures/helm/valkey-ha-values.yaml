@@ -1,0 +1,35 @@
+# Valkey with Sentinel from the chart that charts/infrahub pins, installed as the release "cache".
+# It replaces development/k8s/redis-values.yaml of opsmill/infrahub, the Bitnami Redis with
+# Sentinel of the high availability guide, with the same topology:
+# - 3 Valkey pods, a master and 2 replicas, on distinct nodes, without authentication.
+# - 3 Sentinels, which this chart runs in pods of their own, also on distinct nodes.
+# The chart always protects Sentinel with a password, which the URLs of infrahub-ha-values.yaml
+# and SENTINEL_PASSWORD in tests/helpers/ha_services.py repeat.
+podLabels:
+  infrahub/service: cache
+replica:
+  enabled: true
+  replicas: 3
+# Required by the chart in replication mode; 8Gi is the Bitnami default of the guide.
+persistence:
+  enabled: true
+  size: 8Gi
+affinity:
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchLabels:
+            app.kubernetes.io/instance: cache
+            app.kubernetes.io/component: valkey
+        topologyKey: kubernetes.io/hostname
+sentinel:
+  enabled: true
+  password: infrahub-ha-sentinel
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+              app.kubernetes.io/instance: cache
+              app.kubernetes.io/component: sentinel
+          topologyKey: kubernetes.io/hostname

@@ -1,8 +1,10 @@
-"""The Redis, PostgreSQL and MinIO services of the HA test deployment, and the
+"""The Valkey, PostgreSQL and MinIO services of the HA test deployment, and the
 observations that the failover checks make on them.
 
-The test installs these services the way the high availability guide of the
-Infrahub documentation does: the same charts, chart versions and values.
+The test installs PostgreSQL and MinIO the way the high availability guide of
+the Infrahub documentation does: the same charts, chart versions and values.
+Where the guide installs Redis with Sentinel from the Bitnami chart, the test
+installs Valkey with Sentinel from the chart that the `infrahub` chart pins.
 """
 
 import asyncio
@@ -17,27 +19,31 @@ from tests.helpers.ha import NAMESPACE, RETRYABLE_ERRORS, command_error, kubectl
 
 
 class ChartSource(NamedTuple):
-    """A chart that `helm upgrade --install` takes as is: an OCI reference, or a name in `repo`."""
+    """A chart that `helm upgrade --install` takes as is: a path, an OCI reference, or a name in `repo`."""
 
     chart: str
-    version: str
+    version: str | None = None
     repo: str | None = None
 
 
 # The charts and versions that the high availability guide installs.
-REDIS_CHART = ChartSource("oci://registry-1.docker.io/bitnamicharts/redis", "19.5.2")
 MINIO_CHART = ChartSource("oci://registry-1.docker.io/bitnamicharts/minio", "15.0.5")
 CNPG_CHART = ChartSource("cloudnative-pg", "0.23.2", "https://cloudnative-pg.github.io/charts")
 
 # The release names of the guide, which the URLs in infrahub-ha-values.yaml depend on.
-REDIS_RELEASE = "cache"
+VALKEY_RELEASE = "cache"
 MINIO_RELEASE = "objectstore"
 CNPG_RELEASE = "cnpg"
 
-REDIS_STATEFULSET = "cache-redis-node"
-REDIS_MEMBERS = tuple(f"{REDIS_STATEFULSET}-{index}" for index in range(3))
-REDIS_MASTER_SET = "mymaster"
+VALKEY_STATEFULSET = "cache-valkey"
+VALKEY_MEMBERS = tuple(f"{VALKEY_STATEFULSET}-{index}" for index in range(3))
+SENTINELS = tuple(f"{VALKEY_STATEFULSET}-sentinel-{index}" for index in range(3))
+VALKEY_MASTER_SET = "mymaster"
 SENTINEL_PORT = "26379"
+# The chart turns off the default user of Sentinel, so clients log in as this user.
+SENTINEL_USER = "sentinel"
+# Also written in valkey-ha-values.yaml and in the Sentinel URLs of infrahub-ha-values.yaml.
+SENTINEL_PASSWORD = "infrahub-ha-sentinel"
 
 POSTGRES_CLUSTER = "taskmanagerdb"
 POSTGRES_INSTANCES = 3
@@ -66,8 +72,11 @@ SPREAD_PODS = {
     "infrahub-server": SpreadPods("service=infrahub-server", 3),
     "task-worker": SpreadPods("service=infrahub-task-worker", 3),
     "task-manager": SpreadPods("infrahub/service=task-manager", 3),
-    "redis": SpreadPods(
-        f"app.kubernetes.io/instance={REDIS_RELEASE},app.kubernetes.io/component=node", 3
+    "valkey": SpreadPods(
+        f"app.kubernetes.io/instance={VALKEY_RELEASE},app.kubernetes.io/component=valkey", 3
+    ),
+    "sentinel": SpreadPods(
+        f"app.kubernetes.io/instance={VALKEY_RELEASE},app.kubernetes.io/component=sentinel", 3
     ),
     # The provisioning Job of the chart has the same instance label.
     "minio": SpreadPods(
@@ -89,7 +98,9 @@ def helm_release(
 
     Helm still waits for the Jobs of the chart's hooks.
     """
-    command = ["helm", "upgrade", "--install", release, source.chart, "--version", source.version]
+    command = ["helm", "upgrade", "--install", release, source.chart]
+    if source.version:
+        command += ["--version", source.version]
     if source.repo:
         command += ["--repo", source.repo]
     command += ["-n", NAMESPACE, "--kubeconfig", kubeconfig]
@@ -153,16 +164,16 @@ async def _poll(probe, *, timeout: int, describe: str):
 
 
 # ---------------------------------------------------------------------------
-# Redis with Sentinel
+# Valkey with Sentinel
 # ---------------------------------------------------------------------------
-def redis_cli(kubeconfig: str, member: str, *args: str) -> str:
+def valkey_cli(kubeconfig: str, member: str, *args: str) -> str:
     return kubectl(
-        kubeconfig, "exec", member, "-c", "redis", "--", "redis-cli", *args, timeout=EXEC_TIMEOUT
+        kubeconfig, "exec", member, "-c", "valkey", "--", "valkey-cli", *args, timeout=EXEC_TIMEOUT
     )
 
 
 def parse_info(output: str) -> dict[str, str]:
-    """Read the `field:value` lines of a Redis INFO reply."""
+    """Read the `field:value` lines of an INFO reply."""
     fields = {}
     for line in output.splitlines():
         field, separator, value = line.strip().partition(":")
@@ -171,15 +182,15 @@ def parse_info(output: str) -> dict[str, str]:
     return fields
 
 
-def redis_member(address: str) -> str:
+def valkey_member(address: str) -> str:
     """Name the member behind a host name that Sentinel announces.
 
     The chart announces host names such as
-    cache-redis-node-1.cache-redis-headless.infrahub-ha.svc.cluster.local.
+    cache-valkey-1.cache-valkey-headless.infrahub-ha.svc.cluster.local.
     """
     member = address.split(".", 1)[0]
-    if member not in REDIS_MEMBERS:
-        raise ValueError(f"Address does not identify a Redis member: {address!r}")
+    if member not in VALKEY_MEMBERS:
+        raise ValueError(f"Address does not identify a Valkey member: {address!r}")
     return member
 
 
@@ -191,37 +202,36 @@ def master_ready(replication: dict[str, str], replicas: int) -> bool:
     )
 
 
-def sentinel_master(kubeconfig: str, member: str) -> str:
-    """Ask the Sentinel of one member which member is the master."""
-    output = redis_cli(
-        kubeconfig, member, "-p", SENTINEL_PORT,
-        "SENTINEL", "get-master-addr-by-name", REDIS_MASTER_SET,
+def sentinel_master(kubeconfig: str, sentinel: str) -> str:
+    """Ask one Sentinel which member is the master."""
+    output = kubectl(
+        kubeconfig, "exec", sentinel, "-c", "sentinel", "--",
+        # The password goes through the environment, which valkey-cli reads without a warning.
+        "env", f"REDISCLI_AUTH={SENTINEL_PASSWORD}",
+        "valkey-cli", "--user", SENTINEL_USER, "-p", SENTINEL_PORT,
+        "SENTINEL", "get-master-addr-by-name", VALKEY_MASTER_SET,
+        timeout=EXEC_TIMEOUT,
     )
     address = output.split()
-    assert len(address) == 2, f"Unexpected Sentinel reply from {member}: {output!r}"
-    return redis_member(address[0])
+    assert len(address) == 2, f"Unexpected reply from {sentinel}: {output!r}"
+    return valkey_member(address[0])
 
 
-def redis_replication(kubeconfig: str, member: str) -> dict[str, str]:
-    return parse_info(redis_cli(kubeconfig, member, "INFO", "replication"))
+def valkey_replication(kubeconfig: str, member: str) -> dict[str, str]:
+    return parse_info(valkey_cli(kubeconfig, member, "INFO", "replication"))
 
 
-async def wait_for_redis_master(
+async def wait_for_valkey_master(
     kubeconfig: str, *, replicas: int = 2, previous: str | None = None, timeout: int = 300
 ) -> str:
-    """Wait until the Sentinels agree on a master other than `previous` with `replicas` replicas or more.
-
-    The Sentinel of `previous` is not asked, since its pod may be stopped or starting.
-    """
+    """Wait until the Sentinels agree on a master other than `previous` with `replicas` replicas or more."""
 
     def probe():
-        masters = {
-            sentinel_master(kubeconfig, member) for member in REDIS_MEMBERS if member != previous
-        }
+        masters = {sentinel_master(kubeconfig, sentinel) for sentinel in SENTINELS}
         if len(masters) != 1:
             return None, f"the Sentinels name different masters: {masters}"
         master = masters.pop()
-        replication = redis_replication(kubeconfig, master)
+        replication = valkey_replication(kubeconfig, master)
         if master != previous and master_ready(replication, replicas):
             return master, None
         return None, f"{master}: {replication}"
@@ -229,18 +239,18 @@ async def wait_for_redis_master(
     return await _poll(
         probe,
         timeout=timeout,
-        describe=f"No Redis master other than {previous} with {replicas} replicas",
+        describe=f"No Valkey master other than {previous} with {replicas} replicas",
     )
 
 
-async def wait_for_redis_replica(
+async def wait_for_valkey_replica(
     kubeconfig: str, member: str, master: str, timeout: int = 300
 ) -> None:
     def probe():
-        replication = redis_replication(kubeconfig, member)
+        replication = valkey_replication(kubeconfig, member)
         if (
             replication.get("role") == "slave"
-            and redis_member(replication.get("master_host", "")) == master
+            and valkey_member(replication.get("master_host", "")) == master
             and replication.get("master_link_status") == "up"
         ):
             return True, None

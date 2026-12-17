@@ -2,7 +2,10 @@
 # development/k8s/infrahub-values.yaml of opsmill/infrahub, the values of the high availability
 # guide of the Infrahub documentation, with these differences:
 # - Neo4j members, headless service and namespace are those of the test (infrahub-ha).
-# - The message bus runs on Redis Sentinel with the redis driver, as this chart has no RabbitMQ.
+# - Valkey with Sentinel (valkey-ha-values.yaml) replaces the Bitnami Redis with Sentinel. Its
+#   Sentinel Service is cache-valkey-sentinel, and every URL logs in to Sentinel as the user
+#   sentinel with the password of valkey-ha-values.yaml.
+# - The message bus runs on Valkey with the redis driver, as this chart has no RabbitMQ.
 # - The settings that infrahub-enterprise-values.yaml and the chart already set are not repeated.
 infrahub:
   redis:
@@ -19,8 +22,8 @@ infrahub:
       env:
         INFRAHUB_DB_ADDRESS: infrahub-ha-headless.infrahub-ha.svc.cluster.local
         INFRAHUB_DB_PROTOCOL: neo4j
-        INFRAHUB_CACHE_URL: redis+sentinel://cache-redis:26379/mymaster
-        INFRAHUB_BROKER_URL: redis+sentinel://cache-redis:26379/mymaster
+        INFRAHUB_CACHE_URL: redis+sentinel://cache-valkey-sentinel:26379/mymaster?sentinel_username=sentinel&sentinel_password=infrahub-ha-sentinel
+        INFRAHUB_BROKER_URL: redis+sentinel://cache-valkey-sentinel:26379/mymaster?sentinel_username=sentinel&sentinel_password=infrahub-ha-sentinel
         INFRAHUB_STORAGE_DRIVER: s3
         AWS_ACCESS_KEY_ID: admin
         AWS_SECRET_ACCESS_KEY: password
@@ -42,8 +45,8 @@ infrahub:
       env:
         INFRAHUB_DB_ADDRESS: infrahub-ha-headless.infrahub-ha.svc.cluster.local
         INFRAHUB_DB_PROTOCOL: neo4j
-        INFRAHUB_CACHE_URL: redis+sentinel://cache-redis:26379/mymaster
-        INFRAHUB_BROKER_URL: redis+sentinel://cache-redis:26379/mymaster
+        INFRAHUB_CACHE_URL: redis+sentinel://cache-valkey-sentinel:26379/mymaster?sentinel_username=sentinel&sentinel_password=infrahub-ha-sentinel
+        INFRAHUB_BROKER_URL: redis+sentinel://cache-valkey-sentinel:26379/mymaster?sentinel_username=sentinel&sentinel_password=infrahub-ha-sentinel
         INFRAHUB_STORAGE_DRIVER: s3
         AWS_ACCESS_KEY_ID: admin
         AWS_SECRET_ACCESS_KEY: password
@@ -70,9 +73,9 @@ infrahub:
     backgroundServices:
       messaging:
         redis:
-          url: redis+sentinel://cache-redis:26379/mymaster/1
+          url: redis+sentinel://cache-valkey-sentinel:26379/mymaster/1?sentinel_username=sentinel&sentinel_password=infrahub-ha-sentinel
         docket:
-          url: redis+sentinel://cache-redis:26379/mymaster/2
+          url: redis+sentinel://cache-valkey-sentinel:26379/mymaster/2?sentinel_username=sentinel&sentinel_password=infrahub-ha-sentinel
       affinity:
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:

@@ -9,7 +9,8 @@ request against it.
 Each chart lives in `charts/<name>/`:
 
 - `infrahub`: the community chart. It holds the templates of the Infrahub server, the task workers
-  and the jobs, and installs Neo4j, Redis and the Prefect server from upstream charts.
+  and the jobs, and installs Neo4j, Valkey (under the `redis` key) and the Prefect server from
+  upstream charts.
 - `infrahub-enterprise`: wraps the `infrahub` chart and sets its values under the `infrahub:` key.
   Its own templates only check the values and print the install notes. It holds the size presets
   (`values.small.yaml`, `values.medium*.yaml`, `values.large*.yaml`) and `values.openshift.yaml`.
@@ -52,12 +53,13 @@ above it only after the pinned chart is released and the pin is updated.
   `tests/README.md` for the tools it needs and for the manual tests.
 - The HA tests of `infrahub-enterprise` run in `.github/workflows/ha-e2e.yml` on a 3-node
   vcluster, with the stack of the high availability guide of the Infrahub documentation: Neo4j,
-  Redis with Sentinel, MinIO and a CloudNativePG cluster. `-m "ha and not ha_upgrade"` runs
+  Valkey with Sentinel, MinIO and a CloudNativePG cluster. `-m "ha and not ha_upgrade"` runs
   placement and the failover of each of these services, and `-m ha_upgrade` the rolling Neo4j
   upgrade, which runs only when `NEO4J_UPGRADE_FROM_CHART` is set. Both use the `infrahub-ha`
-  namespace, so select them in separate pytest runs. `redis-ha-values.yaml`,
-  `minio-ha-values.yaml` and `taskmanagerdb.yaml` in `tests/e2e/fixtures/helm/` are copies of the
-  files of the guide in `development/k8s/` of opsmill/infrahub: change both together.
+  namespace, so select them in separate pytest runs. `minio-ha-values.yaml` and
+  `taskmanagerdb.yaml` in `tests/e2e/fixtures/helm/` are copies of the files of the guide in
+  `development/k8s/` of opsmill/infrahub: change both together. The guide installs Redis with
+  Sentinel, which the test replaces with Valkey (`valkey-ha-values.yaml`).
   `uv run pytest tests/unit` runs the unit tests of the test helpers, in the `unit` job of
   `ci.yml`.
 - The Grafana dashboards of `infrahub-observability` are not committed. Run

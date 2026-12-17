@@ -17,16 +17,20 @@ Using environment variables is also possible and recommended to set or override 
 It is possible to use Kubernetes secrets to configure credentials required by Infrahub such as the database credentials.
 The `envFromExistingSecret` parameter is available to pass environment variables from Kubernetes secrets.
 
+## Cache and message bus
+
+The chart installs Valkey for the cache and the message bus of Infrahub (`redis.enabled`), from the [official Valkey chart](https://github.com/valkey-io/valkey-helm/tree/main/valkey). The values under the `redis` key are those of the Valkey chart. By default, Valkey runs in one pod of the Deployment `<release>-cache`, behind the Service of the same name.
+
 ## Message bus
 
-Infrahub runs its message bus on the Redis that the chart installs for the cache (`redis.enabled`), with the `redis` driver of the message bus. The chart does not install RabbitMQ. It sets these variables on the API server, the task workers, the upgrade job and the demo data job:
+Infrahub runs its message bus on the Valkey that the chart installs for the cache (`redis.enabled`), with the `redis` driver of the message bus. The chart does not install RabbitMQ. It sets these variables on the API server, the task workers, the upgrade job and the demo data job:
 
 - `INFRAHUB_BROKER_DRIVER=redis`, also when `redis.enabled` is false, because Infrahub uses the `rabbitmq` driver by default.
-- `INFRAHUB_BROKER_ADDRESS` and `INFRAHUB_BROKER_PORT`, set to the Service of the bundled Redis (`<release>-cache-master` by default) and to `redis.master.service.ports.redis`, only when `redis.enabled` is true.
+- `INFRAHUB_BROKER_ADDRESS` and `INFRAHUB_BROKER_PORT`, set to the Service of the bundled Valkey (`<release>-cache` by default) and to `redis.service.port`, only when `redis.enabled` is true.
 
 A variable that you set in `infrahubServer.infrahubServer.env`, `infrahubTaskWorker.infrahubTaskWorker.env` or `infrahubDemoData.env` replaces the value that the chart sets. The upgrade job uses the variables of the API server. A variable in a Secret of `envFromExistingSecrets` does not replace it, because Kubernetes gives `env` precedence over `envFrom`.
 
-The `redis` driver is experimental in Infrahub and needs Redis 7.2 or later. The message bus uses database 0 of the Redis, like the cache, and prefixes its keys with `INFRAHUB_BROKER_NAMESPACE` (`infrahub` by default). The bundled Redis has no persistent volume (`redis.master.persistence.enabled: false`), so the messages that wait in Redis are lost when the Redis pod is replaced.
+The `redis` driver is experimental in Infrahub and needs Redis 7.2 or later. The message bus uses database 0 of Valkey, like the cache, and prefixes its keys with `INFRAHUB_BROKER_NAMESPACE` (`infrahub` by default). The bundled Valkey has no persistent volume (`redis.persistence.enabled: false`), so the messages that wait in Valkey are lost when the Valkey pod is replaced.
 
 ### Your own Redis
 
@@ -79,8 +83,7 @@ The chart offers the ability to configure persistence for the database and other
 |------------|------|---------|
 | https://helm.neo4j.com/neo4j/ | neo4j | 2026.5.0 |
 | https://prefecthq.github.io/prefect-helm | prefect-server | 2026.10.21032730 |
-| oci://registry-1.docker.io/bitnamicharts | common | 2.23.0 |
-| oci://registry-1.docker.io/bitnamicharts | redis | 19.5.2 |
+| https://valkey.io/valkey-helm/ | redis(valkey) | 1.1.1 |
 | oci://registry.opsmill.io/opsmill/chart | infrahub-backup | 1.8.0 |
 | oci://registry.opsmill.io/opsmill/chart | infrahub-mcp | 0.2.0 |
 | oci://registry.opsmill.io/opsmill/chart | infrahub-observability | 0.4.0 |
@@ -254,16 +257,12 @@ The chart offers the ability to configure persistence for the database and other
 | prefect-server.server.env[1].value | string | `"/tmp"` |  |
 | prefect-server.server.podLabels.infrahub/service | string | `"task-manager"` |  |
 | prefect-server.serviceAccount.create | bool | `false` |  |
-| redis.architecture | string | `"standalone"` |  |
-| redis.auth.enabled | bool | `false` |  |
-| redis.enabled | bool | `true` | Deploy Redis for the cache and the message bus of Infrahub. When false, Infrahub needs your own Redis 7.2 or later: see "Message bus" in the README. |
-| redis.image.repository | string | `"bitnamilegacy/redis"` |  |
-| redis.image.tag | string | `"8.2.1-debian-12-r0"` |  |
-| redis.master.persistence.enabled | bool | `false` |  |
-| redis.master.podLabels.infrahub/service | string | `"cache"` |  |
-| redis.master.resourcesPreset | string | `"medium"` |  |
-| redis.master.service.ports.redis | int | `6379` |  |
+| redis.enabled | bool | `true` | Deploy Valkey for the cache and the message bus of Infrahub. When false, Infrahub needs your own Redis 7.2 or later: see "Message bus" in the README. |
 | redis.nameOverride | string | `"cache"` |  |
+| redis.persistence.enabled | bool | `false` |  |
+| redis.podLabels.infrahub/service | string | `"cache"` |  |
+| redis.resources | object | `{"limits":{"cpu":"750m","ephemeral-storage":"2Gi","memory":"1536Mi"},"requests":{"cpu":"500m","ephemeral-storage":"50Mi","memory":"1024Mi"}}` | Resources of the Valkey container |
+| redis.service.port | int | `6379` |  |
 | serviceAccount | object | `{"annotations":{},"create":false,"name":""}` | ServiceAccount configuration for the Infrahub pods |
 | serviceAccount.annotations | object | `{}` | Annotations to add to the ServiceAccount |
 | serviceAccount.create | bool | `false` | Create a ServiceAccount for the Infrahub pods |

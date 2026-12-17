@@ -44,7 +44,7 @@ jobs:
         with:
           submodules: true
       - uses: ./.github/actions/setup-e2e
-      - name: Test HA placement and the failover of Neo4j, Redis, PostgreSQL and MinIO
+      - name: Test HA placement and the failover of Neo4j, Valkey, PostgreSQL and MinIO
         env:
           NEO4J_DOCKER_IMAGE: ${{ inputs.neo4j_image }}
           PREFECT_DOCKER_IMAGE: ${{ inputs.prefect_image }}
