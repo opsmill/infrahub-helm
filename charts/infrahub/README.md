@@ -60,7 +60,7 @@ The chart offers the ability to configure persistence for the database and other
 | oci://registry-1.docker.io/bitnamicharts | common | 2.23.0 |
 | oci://registry-1.docker.io/bitnamicharts | rabbitmq | 14.4.1 |
 | oci://registry-1.docker.io/bitnamicharts | redis | 19.5.2 |
-| oci://registry.opsmill.io/opsmill/chart | infrahub-backup | 1.6.0 |
+| oci://registry.opsmill.io/opsmill/chart | infrahub-backup | 1.7.1 |
 | oci://registry.opsmill.io/opsmill/chart | infrahub-mcp | 0.2.0 |
 | oci://registry.opsmill.io/opsmill/chart | infrahub-observability | 0.3.0 |
 
@@ -170,13 +170,14 @@ The chart offers the ability to configure persistence for the database and other
 | infrahubServer.type | string | `""` | @deprecated Use `infrahubServer.service.type` instead. This field will be removed in a future release. |
 | infrahubTaskWorker.affinity | object | `{}` | Affinity for the task worker pods |
 | infrahubTaskWorker.infrahubTaskWorker.args | list | `["prefect","worker","start","--type","infrahubasync","--pool","infrahub-worker","--with-healthcheck"]` | Container arguments for the task worker |
-| infrahubTaskWorker.infrahubTaskWorker.env | object | `{"INFRAHUB_API_TOKEN":"06438eb2-8019-4776-878c-0941b1f1d1ec","INFRAHUB_CACHE_PORT":6379,"INFRAHUB_DB_TYPE":"neo4j","INFRAHUB_GIT_REPOSITORIES_DIRECTORY":"/opt/infrahub/git","INFRAHUB_INITIAL_AGENT_TOKEN":"44af444d-3b26-410d-9546-b758657e026c","INFRAHUB_LOG_LEVEL":"DEBUG","INFRAHUB_PRODUCTION":"false","INFRAHUB_TIMEOUT":"60","INFRAHUB_WORKFLOW_ADDRESS":"prefect-server","INFRAHUB_WORKFLOW_PORT":4200,"PREFECT_AGENT_QUERY_INTERVAL":3,"PREFECT_API_URL":"http://prefect-server:4200/api","PREFECT_WORKER_QUERY_SECONDS":3}` | Container environment for the task worker |
+| infrahubTaskWorker.infrahubTaskWorker.env | object | `{"INFRAHUB_API_TOKEN":"06438eb2-8019-4776-878c-0941b1f1d1ec","INFRAHUB_CACHE_PORT":6379,"INFRAHUB_DB_TYPE":"neo4j","INFRAHUB_GIT_REPOSITORIES_DIRECTORY":"/opt/infrahub/git","INFRAHUB_INITIAL_AGENT_TOKEN":"44af444d-3b26-410d-9546-b758657e026c","INFRAHUB_LOG_LEVEL":"DEBUG","INFRAHUB_PRODUCTION":"false","INFRAHUB_TIMEOUT":"60","INFRAHUB_WORKFLOW_ADDRESS":"prefect-server","INFRAHUB_WORKFLOW_PORT":4200,"PREFECT_API_URL":"http://prefect-server:4200/api","PREFECT_WORKER_QUERY_SECONDS":3}` | Container environment for the task worker |
 | infrahubTaskWorker.infrahubTaskWorker.envFromExistingSecret | DEPRECATED | `""` | Name of an existing secret to use for environment variables. Use envFromExistingSecrets instead. @deprecated Use envFromExistingSecrets instead |
 | infrahubTaskWorker.infrahubTaskWorker.envFromExistingSecrets | list | `[]` | List of existing secrets to use for environment variables |
 | infrahubTaskWorker.infrahubTaskWorker.extraVolumeMounts | list | `[]` | Extra volumeMounts for the task worker pod |
 | infrahubTaskWorker.infrahubTaskWorker.extraVolumes | list | `[]` | Extra volumes for the task worker pod |
 | infrahubTaskWorker.infrahubTaskWorker.imagePullPolicy | string | `"Always"` | Image pull policy for the task worker |
 | infrahubTaskWorker.infrahubTaskWorker.imageRegistry | string | `"registry.opsmill.io"` | Image registry to use for the task worker |
+| infrahubTaskWorker.infrahubTaskWorker.readinessProbe | object | `{"failureThreshold":3,"httpGet":{"path":"/health","port":8080},"initialDelaySeconds":10,"periodSeconds":5,"timeoutSeconds":5}` | Readiness probe of the task worker. When `args` contain `--with-healthcheck`, the task worker serves `/health` on port 8080 and answers it with 200 only once its startup has finished, unless it is still waiting for the Prefect server at start. A new task worker that stops at startup then never becomes ready, and a rolling update keeps the running task workers. A started task worker answers 503 when it has not polled the Prefect server for 30 polling intervals. The chart adds the probe only when `args` contain `--with-healthcheck`. If you set `PREFECT_WORKER_WEBSERVER_PORT`, set `httpGet.port` to the same value. Helm merges the probe in your values with this one, so to use another check than `httpGet`, also set `httpGet` to `null`. To remove the probe, set it to `null` in a values file. |
 | infrahubTaskWorker.infrahubTaskWorker.tty | bool | `false` | Whether to allocate a TTY for the task worker container |
 | infrahubTaskWorker.nodeSelector | object | `{}` | Node selector for the task worker pods |
 | infrahubTaskWorker.podLabels | object | `{"infrahub/service":"task-worker"}` | Pod labels for the task worker pods |
@@ -185,12 +186,14 @@ The chart offers the ability to configure persistence for the database and other
 | infrahubTaskWorker.replicas | int | `2` | Number of replicas of the Infrahub Task Worker |
 | infrahubTaskWorker.resources | object | `{}` | Resources request and limit to apply for the task worker |
 | infrahubTaskWorker.revisionHistoryLimit | int | `10` | Revision history limit for the task worker Deployment |
+| infrahubTaskWorker.strategy | object | `{"rollingUpdate":{"maxUnavailable":0},"type":"RollingUpdate"}` | Update strategy of the task worker Deployment. With `maxUnavailable: 0`, Kubernetes removes a running task worker only after a new one is ready, whatever the number of replicas. Helm merges the strategy in your values with this one, so to use `Recreate`, also set `rollingUpdate` to `null`. |
 | infrahubTaskWorker.tolerations | list | `[]` | Tolerations for the task worker pods |
 | infrahubTaskWorker.topologySpreadConstraints | list | `[]` | Topology spread constraints for the task worker pods |
 | licenseAgreement | string | `""` | Acceptance of the Infrahub license agreement at https://opsmill.com/legal. When it is not empty, the chart passes it to the API server, the task workers and, when `upgrade.enabled` is true, the upgrade job, as the `INFRAHUB_LICENSE_AGREEMENT` environment variable. To evaluate Infrahub Enterprise, set it to `eval`. An organization with a contract with OpsMill sets the value that OpsMill gave it. Infrahub Enterprise starts only with an accepted value. Infrahub Community ignores it, so leave it empty. When `env` of the API server or of the task workers sets the variable to the same value, the chart does not set it a second time; when it sets another value, the render fails. |
 | neo4j.config."dbms.security.auth_minimum_password_length" | string | `"4"` |  |
 | neo4j.config."dbms.security.procedures.unrestricted" | string | `"apoc.*"` |  |
 | neo4j.enabled | bool | `true` |  |
+| neo4j.jvm | object | `{"additionalJvmArguments":["-XX:-UseBASE64Intrinsics"]}` | Java options added to the Neo4j JVM. The default turns off the accelerated Base64 routine of Java, which mitigates CVE-2026-114938 on x86-64 servers whose processor has AVX-512 VBMI. A list in your own values replaces this list, so keep the option in it. |
 | neo4j.logInitialPassword | bool | `false` |  |
 | neo4j.nameOverride | string | `"database"` |  |
 | neo4j.neo4j.acceptLicenseAgreement | string | `"no"` |  |
@@ -209,7 +212,7 @@ The chart offers the ability to configure persistence for the database and other
 | neo4j.volumes.data.mode | string | `"volume"` |  |
 | neo4j.volumes.data.volume.emptyDir | object | `{}` |  |
 | prefect-server.enabled | bool | `true` |  |
-| prefect-server.global.prefect.image.prefectTag | string | `"1.12.1"` |  |
+| prefect-server.global.prefect.image.prefectTag | string | `"1.12.6"` |  |
 | prefect-server.global.prefect.image.repository | string | `"registry.opsmill.io/opsmill/infrahub"` |  |
 | prefect-server.postgresql.enabled | bool | `true` |  |
 | prefect-server.postgresql.image.repository | string | `"bitnamilegacy/postgresql"` |  |

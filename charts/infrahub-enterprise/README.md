@@ -103,7 +103,7 @@ Use the overlay only on a cluster that assigns a uid of its own. Plain Kubernete
 
 | Repository | Name | Version |
 |------------|------|---------|
-| oci://registry.opsmill.io/opsmill/chart | infrahub | 4.38.1 |
+| oci://registry.opsmill.io/opsmill/chart | infrahub | 4.39.7 |
 
 ## Values
 
