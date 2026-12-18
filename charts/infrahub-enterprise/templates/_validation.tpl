@@ -65,5 +65,11 @@ The Neo4j chart validates its own accepted values.
   {{- if or (not (kindIs "string" $agreement)) (empty $agreement) (not (deepEqual $agreement $database)) }}
     {{- fail "For bundled Neo4j, review https://neo4j.com/terms/licensing/ and set neo4jLicenseAgreement and infrahub.neo4j.neo4j.acceptLicenseAgreement to the same quoted value. Use \"eval\" to evaluate or \"yes\" if your organization has a Neo4j Enterprise license. An earlier chart may have supplied the database value by default." }}
   {{- end }}
+  {{- /* The Neo4j chart appends env to the same ConfigMap after the confirmed value. */}}
+  {{- $env := .Values.infrahub.neo4j.env | default dict }}
+  {{- $key := "NEO4J_ACCEPT_LICENSE_AGREEMENT" }}
+  {{- if and (hasKey $env $key) (not (deepEqual (get $env $key) $agreement)) }}
+    {{- fail "neo4jLicenseAgreement and infrahub.neo4j.env.NEO4J_ACCEPT_LICENSE_AGREEMENT set different values. Remove NEO4J_ACCEPT_LICENSE_AGREEMENT from infrahub.neo4j.env." }}
+  {{- end }}
 {{- end }}
 {{- end -}}

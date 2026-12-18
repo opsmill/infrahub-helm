@@ -32,6 +32,8 @@ Before you install Infrahub Enterprise, read the Infrahub license agreement at h
 
 For bundled Neo4j, review the [Neo4j Enterprise license terms](https://neo4j.com/terms/licensing/). Choose `"eval"` for evaluation or `"yes"` if your organization has a Neo4j Enterprise license. Set `neo4jLicenseAgreement` and `infrahub.neo4j.neo4j.acceptLicenseAgreement` to the same value. If `infrahub.neo4j.enabled` is false, omit both.
 
+Remove `NEO4J_ACCEPT_LICENSE_AGREEMENT` from `infrahub.neo4j.env`. The bundled Neo4j chart already sets it. Helm rejects a conflicting value before installation or upgrade.
+
 Earlier charts supplied `"yes"` by default. On upgrade, `--reuse-values` can carry that value forward. The Enterprise chart requires a separate confirmation so this inherited default alone cannot accept the terms. In a values file, use a YAML anchor to specify your choice once.
 
 ```yaml

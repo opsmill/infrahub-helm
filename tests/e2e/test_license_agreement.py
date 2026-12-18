@@ -9,6 +9,7 @@ import yaml
 pytestmark = pytest.mark.enterprise
 
 LICENSE_ENV = "INFRAHUB_LICENSE_AGREEMENT"
+NEO4J_LICENSE_ENV = "NEO4J_ACCEPT_LICENSE_AGREEMENT"
 # The chart does not list the values that Infrahub accepts, so it passes any
 # non-empty string through, such as a value that OpsMill gives an organization.
 OTHER_VALUE = "value-from-opsmill"
@@ -251,12 +252,38 @@ def test_inherited_neo4j_acceptance_is_insufficient(
     assert not result.stdout
 
 
-def test_explicit_neo4j_choice_can_differ_from_infrahub(
-    staged_charts: dict[str, Path],
+@pytest.mark.parametrize("env_value", ["yes", "", True])
+def test_conflicting_neo4j_license_environment_stops_rendering(
+    staged_charts: dict[str, Path], env_value: str | bool
 ) -> None:
+    values = {
+        "infrahub": {
+            "licenseAgreement": "eval",
+            "neo4j": {"env": {NEO4J_LICENSE_ENV: env_value}},
+        }
+    }
+
+    result = _render_enterprise(
+        staged_charts["infrahub-enterprise"], yaml.safe_dump(values)
+    )
+
+    assert result.returncode != 0
+    assert f"infrahub.neo4j.env.{NEO4J_LICENSE_ENV}" in result.stderr
+    assert "neo4jLicenseAgreement" in result.stderr
+    assert not result.stdout
+
+
+@pytest.mark.parametrize(
+    "env", [{}, {NEO4J_LICENSE_ENV: "yes"}], ids=["unset", "matching"]
+)
+def test_explicit_neo4j_choice_can_differ_from_infrahub(
+    staged_charts: dict[str, Path], env: dict[str, str]
+) -> None:
+    values = {"infrahub": {"licenseAgreement": "eval", "neo4j": {"env": env}}}
+
     result = _render_enterprise(
         staged_charts["infrahub-enterprise"],
-        'infrahub:\n  licenseAgreement: "eval"\n',
+        yaml.safe_dump(values),
         neo4j_acceptance="yes",
     )
 
@@ -267,7 +294,12 @@ def test_explicit_neo4j_choice_can_differ_from_infrahub(
 def test_disabled_neo4j_needs_no_neo4j_acceptance(
     staged_charts: dict[str, Path],
 ) -> None:
-    values = {"infrahub": {"licenseAgreement": "eval", "neo4j": {"enabled": False}}}
+    values = {
+        "infrahub": {
+            "licenseAgreement": "eval",
+            "neo4j": {"enabled": False, "env": {NEO4J_LICENSE_ENV: "yes"}},
+        }
+    }
 
     result = _render_enterprise(
         staged_charts["infrahub-enterprise"],
