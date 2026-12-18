@@ -1,9 +1,16 @@
 # Minimal, fast Infrahub Enterprise values for e2e testing inside a vcluster.
 # The enterprise chart wraps the community chart as a dependency named
 # "infrahub", so all community overrides are nested under the `infrahub:` key.
+neo4jLicenseAgreement: &neo4jAgreement "eval"
 infrahub:
+  licenseAgreement: "eval"
+
   global:
     imagePullPolicy: IfNotPresent
+
+  neo4j:
+    neo4j:
+      acceptLicenseAgreement: *neo4jAgreement
 
   infrahub-backup:
     enabled: false
