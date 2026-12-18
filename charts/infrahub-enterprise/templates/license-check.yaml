@@ -40,6 +40,9 @@ spec:
         - name: license-{{ $name }}
           command: ["infrahub-enterprise", "license", "check"]
           {{- include "infrahub-helm.workloadContainer" (dict "root" $root "role" $role) | nindent 10 }}
+          {{- with $workload.resources }}
+          resources: {{- toYaml . | nindent 12 }}
+          {{- end }}
           {{- with $container.securityContext }}
           securityContext: {{- toYaml . | nindent 12 }}
           {{- end }}

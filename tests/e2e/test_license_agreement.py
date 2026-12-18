@@ -282,8 +282,9 @@ def test_disabled_neo4j_needs_no_neo4j_acceptance(
 
 
 @pytest.mark.parametrize("upgrade_enabled", [False, True])
+@pytest.mark.parametrize("with_resources", [False, True])
 def test_pre_upgrade_checks_use_each_target_workload(
-    staged_charts: dict[str, Path], upgrade_enabled: bool
+    staged_charts: dict[str, Path], upgrade_enabled: bool, with_resources: bool
 ) -> None:
     values = {
         "licenseAgreement": "Eval",
@@ -302,6 +303,11 @@ def test_pre_upgrade_checks_use_each_target_workload(
                 "extraVolumeMounts": [{"name": name, "mountPath": f"/etc/{name}"}],
             }
         }
+        if with_resources:
+            values[role]["resources"] = {
+                "requests": {"cpu": "1" if name == "server" else "500m"},
+                "limits": {"memory": "2Gi" if name == "server" else "1Gi"},
+            }
 
     result = _render_enterprise(
         staged_charts["infrahub-enterprise"], yaml.safe_dump({"infrahub": values})
@@ -332,6 +338,10 @@ def test_pre_upgrade_checks_use_each_target_workload(
         assert check["command"] == ["infrahub-enterprise", "license", "check"]
         for key in ("env", "envFrom", "image", "imagePullPolicy", "securityContext"):
             assert check[key] == target[key]
+        if with_resources:
+            assert check["resources"] == target["resources"]
+        else:
+            assert "resources" not in check
         assert {"name": LICENSE_ENV, "value": "Eval"} in check["env"]
         assert pod["volumes"] == [
             {"name": name, "configMap": {"name": f"{name}-config"}}
