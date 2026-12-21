@@ -125,7 +125,7 @@ infrahub:
   # The Valkey chart pins uid, gid and fsGroup 1000. `restricted-v2` accepts its
   # other settings (no privilege escalation, read-only root filesystem,
   # non-root), so only the ids are cleared.
-  redis:
+  valkey:
     podSecurityContext:
       fsGroup: null
       runAsUser: null

@@ -1,7 +1,7 @@
 """Render tests for the update strategy and the readiness probe of the task worker.
 
 They run `helm template` on copies of the `infrahub` and `infrahub-enterprise` charts without their
-dependencies, with Neo4j, Redis, RabbitMQ and the Prefect server turned off, because only the task
+dependencies, with Neo4j, Valkey, RabbitMQ and the Prefect server turned off, because only the task
 worker Deployment is checked. They need the `helm` binary and no network.
 """
 
@@ -18,7 +18,7 @@ DEFAULT_PROBE = VALUES["infrahubTaskWorker"]["infrahubTaskWorker"]["readinessPro
 DEFAULT_STRATEGY = VALUES["infrahubTaskWorker"]["strategy"]
 DEFAULT_ARGS = VALUES["infrahubTaskWorker"]["infrahubTaskWorker"]["args"]
 HEALTHCHECK_FLAG = "--with-healthcheck"
-SUBCHARTS = ("neo4j", "redis", "rabbitmq", "prefect-server")
+SUBCHARTS = ("neo4j", "valkey", "rabbitmq", "prefect-server")
 TASK_WORKER_CONTAINER = "infrahub-task-worker"
 ENTERPRISE_VALUES_FILES = [
     None,
