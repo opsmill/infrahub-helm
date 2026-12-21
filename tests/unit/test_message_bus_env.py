@@ -1,7 +1,7 @@
 """Render tests for the message bus settings of the infrahub chart.
 
-They run `helm template` on a copy of the chart whose only dependency is Valkey, under the
-`redis` key, the chart that the message bus settings read. They need the `helm` binary and the
+They run `helm template` on a copy of the chart whose only dependency is Valkey, the chart that
+the message bus settings read. They need the `helm` binary and the
 network once, to download this chart. They need no vcluster. Neo4j is turned off because its
 chart is not downloaded.
 """
@@ -33,7 +33,7 @@ def chart(tmp_path_factory) -> Path:
     target = tmp_path_factory.mktemp("chart") / "infrahub"
     shutil.copytree(CHART_DIR, target, ignore=shutil.ignore_patterns("charts", "Chart.lock"))
     chart_yaml = yaml.safe_load((target / "Chart.yaml").read_text())
-    chart_yaml["dependencies"] = [d for d in chart_yaml["dependencies"] if d.get("alias") == "redis"]
+    chart_yaml["dependencies"] = [d for d in chart_yaml["dependencies"] if d["name"] == "valkey"]
     (target / "Chart.yaml").write_text(yaml.safe_dump(chart_yaml))
     updated = subprocess.run(["helm", "dependency", "update", str(target)], capture_output=True, text=True)
     assert updated.returncode == 0, updated.stderr
@@ -83,13 +83,13 @@ def test_no_rabbitmq_object_is_rendered(chart):
 
 
 def test_port_follows_the_valkey_service_port(chart):
-    env = broker_env(render(chart, "redis.service.port=6380"))
+    env = broker_env(render(chart, "valkey.service.port=6380"))
     for workload in WORKLOADS:
         assert ("INFRAHUB_BROKER_PORT", "6380") in env[workload], workload
 
 
 def test_driver_is_set_without_the_bundled_valkey(chart):
-    env = broker_env(render(chart, "redis.enabled=false"))
+    env = broker_env(render(chart, "valkey.enabled=false"))
     for workload in WORKLOADS:
         assert env[workload] == [("INFRAHUB_BROKER_DRIVER", "redis")], workload
 

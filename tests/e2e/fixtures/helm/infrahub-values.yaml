@@ -67,7 +67,7 @@ prefect-server:
         failureThreshold: 120
       resourcesPreset: none
 
-redis:
+valkey:
   startupProbe:
     initialDelaySeconds: 1
     periodSeconds: 2

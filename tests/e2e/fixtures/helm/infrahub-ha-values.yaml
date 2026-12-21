@@ -8,7 +8,7 @@
 # - The message bus runs on Valkey with the redis driver, as this chart has no RabbitMQ.
 # - The settings that infrahub-enterprise-values.yaml and the chart already set are not repeated.
 infrahub:
-  redis:
+  valkey:
     enabled: false
   neo4j:
     enabled: false

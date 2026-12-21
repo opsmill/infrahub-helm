@@ -26,7 +26,7 @@ infrahub:
       server.memory.heap.max_size: "8G"
       server.memory.pagecache.size: "1G"
       server.cypher.parallel.worker_limit: "4"
-  redis:
+  valkey:
     resources:
       requests:
         cpu: "500m"

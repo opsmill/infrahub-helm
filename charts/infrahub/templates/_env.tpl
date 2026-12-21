@@ -32,21 +32,21 @@ the value that the chart sets.
 - name: INFRAHUB_BROKER_DRIVER
   value: "redis"
 {{- end }}
-{{- if and (not .Values.infrahubDemoData.env.INFRAHUB_BROKER_ADDRESS) .Values.redis.enabled }}
+{{- if and (not .Values.infrahubDemoData.env.INFRAHUB_BROKER_ADDRESS) .Values.valkey.enabled }}
 - name: INFRAHUB_BROKER_ADDRESS
-  value: "{{ include "valkey.fullname" .Subcharts.redis }}"
+  value: "{{ include "valkey.fullname" .Subcharts.valkey }}"
 {{- end }}
-{{- if and (not .Values.infrahubDemoData.env.INFRAHUB_BROKER_PORT) .Values.redis.enabled }}
+{{- if and (not .Values.infrahubDemoData.env.INFRAHUB_BROKER_PORT) .Values.valkey.enabled }}
 - name: INFRAHUB_BROKER_PORT
-  value: "{{ .Values.redis.service.port }}"
+  value: "{{ .Values.valkey.service.port }}"
 {{- end }}
-{{- if and (not .Values.infrahubDemoData.env.INFRAHUB_CACHE_ADDRESS) .Values.redis.enabled }}
+{{- if and (not .Values.infrahubDemoData.env.INFRAHUB_CACHE_ADDRESS) .Values.valkey.enabled }}
 - name: INFRAHUB_CACHE_ADDRESS
-  value: "{{ include "valkey.fullname" .Subcharts.redis }}"
+  value: "{{ include "valkey.fullname" .Subcharts.valkey }}"
 {{- end }}
-{{- if and (not .Values.infrahubDemoData.env.INFRAHUB_CACHE_PORT) .Values.redis.enabled }}
+{{- if and (not .Values.infrahubDemoData.env.INFRAHUB_CACHE_PORT) .Values.valkey.enabled }}
 - name: INFRAHUB_CACHE_PORT
-  value: "{{ .Values.redis.service.port }}"
+  value: "{{ .Values.valkey.service.port }}"
 {{- end }}
 {{- end }}
 
@@ -75,21 +75,21 @@ the value that the chart sets.
 - name: INFRAHUB_BROKER_DRIVER
   value: "redis"
 {{- end }}
-{{- if and (not .Values.infrahubServer.infrahubServer.env.INFRAHUB_BROKER_ADDRESS) .Values.redis.enabled }}
+{{- if and (not .Values.infrahubServer.infrahubServer.env.INFRAHUB_BROKER_ADDRESS) .Values.valkey.enabled }}
 - name: INFRAHUB_BROKER_ADDRESS
-  value: "{{ include "valkey.fullname" .Subcharts.redis }}"
+  value: "{{ include "valkey.fullname" .Subcharts.valkey }}"
 {{- end }}
-{{- if and (not .Values.infrahubServer.infrahubServer.env.INFRAHUB_BROKER_PORT) .Values.redis.enabled }}
+{{- if and (not .Values.infrahubServer.infrahubServer.env.INFRAHUB_BROKER_PORT) .Values.valkey.enabled }}
 - name: INFRAHUB_BROKER_PORT
-  value: "{{ .Values.redis.service.port }}"
+  value: "{{ .Values.valkey.service.port }}"
 {{- end }}
-{{- if and (not .Values.infrahubServer.infrahubServer.env.INFRAHUB_CACHE_ADDRESS) .Values.redis.enabled }}
+{{- if and (not .Values.infrahubServer.infrahubServer.env.INFRAHUB_CACHE_ADDRESS) .Values.valkey.enabled }}
 - name: INFRAHUB_CACHE_ADDRESS
-  value: "{{ include "valkey.fullname" .Subcharts.redis }}"
+  value: "{{ include "valkey.fullname" .Subcharts.valkey }}"
 {{- end }}
-{{- if and (not .Values.infrahubServer.infrahubServer.env.INFRAHUB_CACHE_PORT) .Values.redis.enabled }}
+{{- if and (not .Values.infrahubServer.infrahubServer.env.INFRAHUB_CACHE_PORT) .Values.valkey.enabled }}
 - name: INFRAHUB_CACHE_PORT
-  value: "{{ .Values.redis.service.port }}"
+  value: "{{ .Values.valkey.service.port }}"
 {{- end }}
 {{- end }}
 
@@ -118,21 +118,21 @@ the value that the chart sets.
 - name: INFRAHUB_BROKER_DRIVER
   value: "redis"
 {{- end }}
-{{- if and (not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_BROKER_ADDRESS) .Values.redis.enabled }}
+{{- if and (not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_BROKER_ADDRESS) .Values.valkey.enabled }}
 - name: INFRAHUB_BROKER_ADDRESS
-  value: "{{ include "valkey.fullname" .Subcharts.redis }}"
+  value: "{{ include "valkey.fullname" .Subcharts.valkey }}"
 {{- end }}
-{{- if and (not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_BROKER_PORT) .Values.redis.enabled }}
+{{- if and (not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_BROKER_PORT) .Values.valkey.enabled }}
 - name: INFRAHUB_BROKER_PORT
-  value: "{{ .Values.redis.service.port }}"
+  value: "{{ .Values.valkey.service.port }}"
 {{- end }}
-{{- if and (not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_CACHE_ADDRESS) .Values.redis.enabled }}
+{{- if and (not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_CACHE_ADDRESS) .Values.valkey.enabled }}
 - name: INFRAHUB_CACHE_ADDRESS
-  value: "{{ include "valkey.fullname" .Subcharts.redis }}"
+  value: "{{ include "valkey.fullname" .Subcharts.valkey }}"
 {{- end }}
-{{- if and (not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_CACHE_PORT) .Values.redis.enabled }}
+{{- if and (not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_CACHE_PORT) .Values.valkey.enabled }}
 - name: INFRAHUB_CACHE_PORT
-  value: "{{ .Values.redis.service.port }}"
+  value: "{{ .Values.valkey.service.port }}"
 {{- end }}
 {{- end }}
 

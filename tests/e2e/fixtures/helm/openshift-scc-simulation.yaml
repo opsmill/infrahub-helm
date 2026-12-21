@@ -29,5 +29,5 @@ infrahub:
           runAsUser: 1000670000
           runAsGroup: 0
           runAsNonRoot: true
-  redis:
+  valkey:
     podSecurityContext: *scc
