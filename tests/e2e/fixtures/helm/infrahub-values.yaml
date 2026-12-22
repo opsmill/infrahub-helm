@@ -2,6 +2,10 @@
 # Single replicas, aggressive probes, no demo data, optional subcharts off.
 global:
   imagePullPolicy: IfNotPresent
+  # TEMPORARY, remove before this branch merges. Infrahub 1.12.6, the chart
+  # appVersion, does not start with INFRAHUB_BROKER_DRIVER=redis. The develop
+  # image contains the Redis message bus driver (opsmill/infrahub#10133).
+  infrahubTag: develop
 
 # Optional subcharts of the infrahub chart — kept off for the base deployment.
 infrahub-backup:
@@ -42,6 +46,12 @@ infrahubTaskWorker:
     imagePullPolicy: IfNotPresent
 
 prefect-server:
+  # TEMPORARY, remove with global.infrahubTag: the Prefect server runs the same
+  # Infrahub image as the task workers.
+  global:
+    prefect:
+      image:
+        prefectTag: develop
   postgresql:
     primary:
       startupProbe:
@@ -57,9 +67,8 @@ prefect-server:
         failureThreshold: 120
       resourcesPreset: none
 
-rabbitmq:
+valkey:
   startupProbe:
-    enabled: true
     initialDelaySeconds: 1
     periodSeconds: 2
     timeoutSeconds: 2
@@ -69,19 +78,5 @@ rabbitmq:
     periodSeconds: 2
     timeoutSeconds: 2
     failureThreshold: 120
-  resourcesPreset: none
-
-redis:
-  master:
-    startupProbe:
-      enabled: true
-      initialDelaySeconds: 1
-      periodSeconds: 2
-      timeoutSeconds: 2
-      failureThreshold: 120
-    readinessProbe:
-      initialDelaySeconds: 1
-      periodSeconds: 2
-      timeoutSeconds: 2
-      failureThreshold: 120
-    resourcesPreset: none
+  # Drops the resources of the chart, as the other services of this file do.
+  resources: null

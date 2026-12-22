@@ -21,20 +21,34 @@ import httpx
 import kr8s.asyncio
 import pytest
 import yaml
+from kr8s.asyncio.objects import Pod as AsyncPod
 from kr8s.asyncio.objects import Service as AsyncService
 
 from tests.conftest import CHARTS_DIR, REPO_ROOT
 from tests.helpers.ha import (
     MEMBERS,
-    REPLICATED_SERVICES,
     chart_metadata,
     image_overrides,
     kubectl,
+    dependency_chart,
     neo4j_dependency,
     neo4j_release,
     wait_for_topology,
 )
 from tests.helpers.ha import NAMESPACE as HA_NAMESPACE
+from tests.helpers.ha_services import (
+    CNPG_CHART,
+    CNPG_RELEASE,
+    MINIO_CHART,
+    MINIO_RELEASE,
+    VALKEY_RELEASE,
+    ChartSource,
+    SPREAD_PODS,
+    apply_when_admitted,
+    helm_release,
+    wait_for_postgres,
+    wait_for_valkey_master,
+)
 from tests.helpers.tls import (
     create_certificate_authority,
     issue_server_certificate,
@@ -92,7 +106,7 @@ def helm_install(
     Kubernetes default is 600s — as a *terminal failure* and aborts, even though
     the rollout is still making progress and our ``--timeout`` is far larger. On
     a cold/loaded CI runner the Infrahub stack (neo4j, prefect + postgres,
-    rabbitmq, redis, then the server + task-worker) routinely needs more than
+    valkey, then the server + task-worker) routinely needs more than
     600s just to pull images and start, so ``helm --wait`` fails spuriously and
     the whole test errors out during setup. Instead we let helm apply the chart
     and then wait for readiness ourselves with ``wait_for_workloads``, which
@@ -282,6 +296,15 @@ async def portforward_service(
         yield url
 
 
+@asynccontextmanager
+async def portforward_pod(kubeconfig: str, namespace: str, name: str, remote_port: int):
+    """Open a port-forward to one pod, where a Service would pick any of its pods."""
+    api = await kr8s.asyncio.api(kubeconfig=kubeconfig)
+    pod = await AsyncPod.get(name, namespace=namespace, api=api)
+    async with pod.portforward(remote_port=remote_port, local_port="auto") as port:
+        yield f"http://localhost:{port}"
+
+
 async def loadbalancer_url(
     kubeconfig: str,
     namespace: str,
@@ -439,7 +462,7 @@ async def infrahub_enterprise_k8s(
 
 
 # ---------------------------------------------------------------------------
-# Fixture: infrahub_ha_k8s (enterprise chart on three Neo4j primaries)
+# Fixture: infrahub_ha_k8s (the stack of the high availability guide)
 # ---------------------------------------------------------------------------
 @pytest.fixture(scope="session")
 def neo4j_values(tmp_path_factory) -> list[Path]:
@@ -453,6 +476,13 @@ def neo4j_values(tmp_path_factory) -> list[Path]:
 @pytest.fixture(scope="session")
 def install_infrahub_ha(vcluster, staged_charts, neo4j_values, request, tmp_path_factory):
     """Return a coroutine that installs the HA deployment from a given Neo4j chart.
+
+    The deployment follows the high availability guide of the Infrahub
+    documentation: MinIO in distributed mode, a PostgreSQL cluster of
+    CloudNativePG for the task manager, and Infrahub Enterprise with the small
+    preset. In place of the guide's Bitnami Redis with Sentinel, it runs Valkey
+    with Sentinel from the chart that the `infrahub` chart pins. Neo4j runs the
+    three members of the test.
 
     The namespace and the release names are fixed, so a pytest run can hold only
     one HA deployment.
@@ -495,6 +525,12 @@ def install_infrahub_ha(vcluster, staged_charts, neo4j_values, request, tmp_path
                     },
                     {
                         "apiVersion": "v1",
+                        "kind": "Secret",
+                        "metadata": {"name": "prefect-user"},
+                        "stringData": {"username": "prefect", "password": "prefect"},
+                    },
+                    {
+                        "apiVersion": "v1",
                         "kind": "Service",
                         "metadata": {"name": "infrahub-ha-headless"},
                         "spec": {
@@ -514,8 +550,22 @@ def install_infrahub_ha(vcluster, staged_charts, neo4j_values, request, tmp_path
         # All members must be installed before waiting: each needs a quorum to start.
         for member in MEMBERS:
             neo4j_release(kubeconfig, member, neo4j_chart, neo4j_values)
+        helm_release(
+            kubeconfig,
+            VALKEY_RELEASE,
+            ChartSource(str(dependency_chart(staged_charts["infrahub"], "valkey"))),
+            (FIXTURES_DIR / "valkey-ha-values.yaml",),
+        )
+        helm_release(kubeconfig, CNPG_RELEASE, CNPG_CHART)
+        # Last, because Helm waits for the Job that creates the bucket, a post-install hook.
+        helm_release(
+            kubeconfig, MINIO_RELEASE, MINIO_CHART, (FIXTURES_DIR / "minio-ha-values.yaml",)
+        )
         wait_for_workloads(namespace=HA_NAMESPACE, kubeconfig=kubeconfig)
+        await apply_when_admitted(kubeconfig, FIXTURES_DIR / "taskmanagerdb.yaml")
         await wait_for_topology(kubeconfig)
+        await wait_for_valkey_master(kubeconfig)
+        await wait_for_postgres(kubeconfig)
 
         helm_install(
             release="infrahub-ha",
@@ -523,12 +573,13 @@ def install_infrahub_ha(vcluster, staged_charts, neo4j_values, request, tmp_path
             namespace=HA_NAMESPACE,
             kubeconfig=kubeconfig,
             values_files=[
+                staged_charts["infrahub-enterprise"] / "values.small.yaml",
                 FIXTURES_DIR / "infrahub-enterprise-values.yaml",
                 FIXTURES_DIR / "infrahub-ha-values.yaml",
                 enterprise_override_file,
             ],
         )
-        for selector in REPLICATED_SERVICES:
+        for selector, _ in SPREAD_PODS.values():
             kubectl(
                 kubeconfig,
                 "wait",

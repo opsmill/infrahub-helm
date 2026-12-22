@@ -1,16 +1,35 @@
-# Overlay on infrahub-enterprise-values.yaml. Database members are separate releases.
-# This increment covers Neo4j HA, not Redis/PostgreSQL/RabbitMQ failover.
+# Overlay on values.small.yaml and infrahub-enterprise-values.yaml. It follows
+# development/k8s/infrahub-values.yaml of opsmill/infrahub, the values of the high availability
+# guide of the Infrahub documentation, with these differences:
+# - Neo4j members, headless service and namespace are those of the test (infrahub-ha).
+# - Valkey with Sentinel (valkey-ha-values.yaml) replaces the Bitnami Redis with Sentinel. Its
+#   Sentinel Service is cache-valkey-sentinel, and every URL logs in to Sentinel as the user
+#   sentinel with the password of valkey-ha-values.yaml.
+# - The message bus runs on Valkey with the redis driver, as this chart has no RabbitMQ.
+# - The settings that infrahub-enterprise-values.yaml and the chart already set are not repeated.
 infrahub:
+  valkey:
+    enabled: false
   neo4j:
     enabled: false
   infrahubServer:
-    replicas: 2
+    podLabels:
+      infrahub/service: server
+    replicas: 3
     persistence:
       enabled: false
     infrahubServer:
       env:
         INFRAHUB_DB_ADDRESS: infrahub-ha-headless.infrahub-ha.svc.cluster.local
         INFRAHUB_DB_PROTOCOL: neo4j
+        INFRAHUB_CACHE_URL: redis+sentinel://cache-valkey-sentinel:26379/mymaster?sentinel_username=sentinel&sentinel_password=infrahub-ha-sentinel
+        INFRAHUB_BROKER_URL: redis+sentinel://cache-valkey-sentinel:26379/mymaster?sentinel_username=sentinel&sentinel_password=infrahub-ha-sentinel
+        INFRAHUB_STORAGE_DRIVER: s3
+        AWS_ACCESS_KEY_ID: admin
+        AWS_SECRET_ACCESS_KEY: password
+        AWS_S3_BUCKET_NAME: infrahub-data
+        AWS_S3_ENDPOINT_URL: objectstore-minio:9000
+        AWS_S3_USE_SSL: "false"
     affinity:
       podAntiAffinity:
         requiredDuringSchedulingIgnoredDuringExecution:
@@ -19,11 +38,21 @@ infrahub:
                 service: infrahub-server
             topologyKey: kubernetes.io/hostname
   infrahubTaskWorker:
-    replicas: 2
+    podLabels:
+      infrahub/service: task-worker
+    replicas: 3
     infrahubTaskWorker:
       env:
         INFRAHUB_DB_ADDRESS: infrahub-ha-headless.infrahub-ha.svc.cluster.local
         INFRAHUB_DB_PROTOCOL: neo4j
+        INFRAHUB_CACHE_URL: redis+sentinel://cache-valkey-sentinel:26379/mymaster?sentinel_username=sentinel&sentinel_password=infrahub-ha-sentinel
+        INFRAHUB_BROKER_URL: redis+sentinel://cache-valkey-sentinel:26379/mymaster?sentinel_username=sentinel&sentinel_password=infrahub-ha-sentinel
+        INFRAHUB_STORAGE_DRIVER: s3
+        AWS_ACCESS_KEY_ID: admin
+        AWS_SECRET_ACCESS_KEY: password
+        AWS_S3_BUCKET_NAME: infrahub-data
+        AWS_S3_ENDPOINT_URL: objectstore-minio:9000
+        AWS_S3_USE_SSL: "false"
     affinity:
       podAntiAffinity:
         requiredDuringSchedulingIgnoredDuringExecution:
@@ -33,7 +62,7 @@ infrahub:
             topologyKey: kubernetes.io/hostname
   prefect-server:
     server:
-      replicaCount: 2
+      replicaCount: 3
       affinity:
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -41,3 +70,24 @@ infrahub:
                 matchLabels:
                   infrahub/service: task-manager
               topologyKey: kubernetes.io/hostname
+    backgroundServices:
+      messaging:
+        redis:
+          url: redis+sentinel://cache-valkey-sentinel:26379/mymaster/1?sentinel_username=sentinel&sentinel_password=infrahub-ha-sentinel
+        docket:
+          url: redis+sentinel://cache-valkey-sentinel:26379/mymaster/2?sentinel_username=sentinel&sentinel_password=infrahub-ha-sentinel
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  infrahub/service: task-manager-background-svc
+              topologyKey: kubernetes.io/hostname
+    secret:
+      username: prefect
+      password: prefect
+      host: taskmanagerdb-rw
+      port: "5432"
+      database: prefect
+    postgresql:
+      enabled: false

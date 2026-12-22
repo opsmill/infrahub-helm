@@ -129,6 +129,30 @@ async def verify_infrahub_data(url: str, token: str, expected: dict) -> None:
     )
 
 
+async def store_infrahub_object(url: str, token: str, content: str) -> str:
+    """Store content through the storage API of Infrahub and return its identifier."""
+    async with httpx.AsyncClient() as client:
+        resp = await client.post(
+            f"{url}/api/storage/upload/content",
+            json={"content": content},
+            headers={"X-INFRAHUB-KEY": token},
+            timeout=60,
+        )
+        resp.raise_for_status()
+        return resp.json()["identifier"]
+
+
+async def read_infrahub_object(url: str, token: str, identifier: str) -> str:
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(
+            f"{url}/api/storage/object/{identifier}",
+            headers={"X-INFRAHUB-KEY": token},
+            timeout=60,
+        )
+        resp.raise_for_status()
+        return resp.text
+
+
 async def generate_infrahub_traffic(
     url: str, token: str, operation_name: str, rounds: int = 5
 ) -> None:
