@@ -495,10 +495,11 @@ the HorizontalPodAutoscaler.
 | gateway.listeners[1].tls.mode | string | `"Terminate"` | TLS mode (Terminate or Passthrough) |
 | gateway.name | string | `""` | Gateway resource name (defaults to chart fullname if not set) |
 | global.prefect.env | list | `[]` | array with environment variables to add to all deployments |
-| global.prefect.image.prefectTag | string | `"3-latest"` | prefect image tag (immutable tags are recommended) |
+| global.prefect.image.prefectTag | string | `""` | tag of the image. When empty, the task manager runs the same version and the same flavor as Infrahub: `global.infrahubTag`, or the version of Infrahub that the infrahub chart installs, and `global.infrahubImageFlavor` |
 | global.prefect.image.pullPolicy | string | `"IfNotPresent"` | prefect image pull policy |
 | global.prefect.image.pullSecrets | list | `[]` | prefect image pull secrets |
-| global.prefect.image.repository | string | `"prefecthq/prefect"` | prefect image repository |
+| global.prefect.image.registry | string | `"registry.opsmill.io"` | registry of the image, when `global.prefect.image.repository` is empty |
+| global.prefect.image.repository | string | `""` | repository of the image, with its registry. When empty, the task manager runs the image of Infrahub: `global.prefect.image.registry` and `global.infrahubRepository` |
 | httproute.annotations | object | `{}` | additional annotations for the HTTPRoute resource |
 | httproute.enabled | bool | `true` | enable HTTPRoute resource (mutually exclusive with ingress, auto-enabled when gateway.enabled=true) Can be disabled if you want to create HTTPRoutes manually |
 | httproute.extraRules | list | `[]` | additional HTTPRoute rules (advanced usage) Will be merged with auto-generated rules |

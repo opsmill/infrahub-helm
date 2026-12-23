@@ -33,7 +33,7 @@ spec:
       restartPolicy: {{ .Values.migrations.restartPolicy }}
       containers:
       - name: pre-upgrade-migration
-        image: "{{ .Values.global.prefect.image.repository }}:{{ .Values.global.prefect.image.prefectTag }}"
+        image: {{ include "infrahub.taskManager.image" . | quote }}
         imagePullPolicy: {{ .Values.global.prefect.image.pullPolicy }}
         {{- if .Values.migrations.entrypoint }}
         command: {{- toYaml .Values.migrations.entrypoint | nindent 10 }}
