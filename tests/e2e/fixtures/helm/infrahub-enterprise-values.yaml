@@ -51,20 +51,20 @@ infrahub:
       imagePullPolicy: IfNotPresent
 
   prefect-server:
-    postgresql:
-      primary:
-        startupProbe:
-          enabled: true
-          initialDelaySeconds: 1
-          periodSeconds: 2
-          timeoutSeconds: 2
-          failureThreshold: 120
-        readinessProbe:
-          initialDelaySeconds: 1
-          periodSeconds: 2
-          timeoutSeconds: 2
-          failureThreshold: 120
-        resourcesPreset: none
+    postgres:
+      startupProbe:
+        enabled: true
+        initialDelaySeconds: 1
+        periodSeconds: 2
+        timeoutSeconds: 2
+        failureThreshold: 120
+      readinessProbe:
+        initialDelaySeconds: 1
+        periodSeconds: 2
+        timeoutSeconds: 2
+        failureThreshold: 120
+      # Drops the resources of the chart, as the other services of this file do.
+      resources: null
 
   valkey:
     startupProbe:

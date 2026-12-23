@@ -8,6 +8,7 @@ Only the `infrahub-enterprise` chart configures separate background services for
 """
 
 import base64
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -33,6 +34,7 @@ WAIT = "wait-for-task-manager"
 TASK_MANAGER_DEPLOYMENT = "infrahub-task-manager"
 BACKGROUND_SERVICES_DEPLOYMENT = f"{TASK_MANAGER_DEPLOYMENT}-background-services"
 DATABASE_SECRET = f"{TASK_MANAGER_DEPLOYMENT}-postgresql-connection"
+DATABASE = f"{RELEASE}-task-manager-db"
 # The pods that Infrahub templates deploy, and the ones that the prefect-server chart deploys.
 INFRAHUB_CONTAINERS = (SERVER, WORKER, UPGRADE_JOB)
 TASK_MANAGER_CONTAINERS = (TASK_MANAGER, BACKGROUND_SERVICES)
@@ -55,6 +57,14 @@ PRESET_REPLICAS = {
     "values.medium-data.yaml": (1, 1),
     "values.large.yaml": (4, 2),
     "values.large-data.yaml": (1, 1),
+}
+# Connection limit of the task manager database in each size preset.
+PRESET_DATABASE_CONNECTIONS = {
+    "values.small.yaml": 100,
+    "values.medium.yaml": 500,
+    "values.medium-data.yaml": 100,
+    "values.large.yaml": 500,
+    "values.large-data.yaml": 100,
 }
 
 pytestmark = pytest.mark.skipif(shutil.which("helm") is None, reason="helm is not installed")
@@ -167,6 +177,12 @@ def secrets(resources: list[dict], name: str) -> list[str]:
     return [source["secretRef"]["name"] for source in container(resources, name).get("envFrom") or [] if "secretRef" in source]
 
 
+def database_url(resources: list[dict]) -> str:
+    """The connection URL that the task manager reads from its Secret."""
+    reference = environment(resources, TASK_MANAGER)[DATABASE_URL_VARIABLE]["secretKeyRef"]
+    return base64.b64decode(resource(resources, "Secret", reference["name"])["data"][reference["key"]]).decode()
+
+
 def app_version() -> str:
     return yaml.safe_load((CHARTS_DIR / "infrahub" / "Chart.yaml").read_text())["appVersion"]
 
@@ -265,38 +281,96 @@ def test_task_manager_runs_the_commands_of_infrahub(charts: dict[str, Path]) -> 
 def test_task_manager_uses_the_database_that_the_chart_deploys(charts: dict[str, Path]) -> None:
     resources = render_separate_services(charts)
 
-    secret = resource(resources, "Secret", DATABASE_SECRET)
-    url = base64.b64decode(secret["data"]["connection-string"]).decode()
-    assert url == f"postgresql+asyncpg://prefect:prefect-rocks@{RELEASE}-postgresql.tm:5432/server"
+    assert database_url(resources) == f"postgresql+asyncpg://prefect:prefect-rocks@{DATABASE}.tm:5432/server"
     for name in TASK_MANAGER_CONTAINERS:
         assert environment(resources, name)[DATABASE_URL_VARIABLE] == {
             "secretKeyRef": {"name": DATABASE_SECRET, "key": "connection-string"}
         }, name
 
 
-def test_database_keeps_the_resources_of_chart_4(charts: dict[str, Path]) -> None:
-    """An upgrade from chart 4 finds the same StatefulSet, volume claim and Secret."""
-    persistence = {"prefect-server": {"postgresql": {"primary": {"persistence": {"enabled": True}}}}}
+def test_chart_deploys_postgresql_18(charts: dict[str, Path]) -> None:
+    persistence = {"prefect-server": {"postgres": {"persistence": {"enabled": True}}}}
 
     resources = render(charts["infrahub"], persistence)
 
-    database = resource(resources, "StatefulSet", f"{RELEASE}-postgresql")
-    assert database["spec"]["serviceName"] == f"{RELEASE}-postgresql-hl"
-    assert database["spec"]["selector"]["matchLabels"] == {
-        "app.kubernetes.io/instance": RELEASE,
-        "app.kubernetes.io/name": "postgresql",
-        "app.kubernetes.io/component": "primary",
-    }
-    # The volume claim of the pod is named after this template: data-<release>-postgresql-0.
+    database = resource(resources, "StatefulSet", DATABASE)
     assert [claim["metadata"]["name"] for claim in database["spec"]["volumeClaimTemplates"]] == ["data"]
     pod = database["spec"]["template"]
     assert pod["metadata"]["labels"]["infrahub/service"] == "task-manager-db"
     spec = pod["spec"]["containers"][0]
-    assert spec["image"] == "docker.io/bitnamilegacy/postgresql:14.13.0"
-    env = {variable["name"]: variable.get("value") for variable in spec["env"]}
-    assert (env["POSTGRES_USER"], env["POSTGRES_DATABASE"], env["PGDATA"]) == ("prefect", "server", "/bitnami/postgresql/data")
-    resource(resources, "Service", f"{RELEASE}-postgresql")
-    assert list(resource(resources, "Secret", f"{RELEASE}-postgresql")["data"]) == ["password"]
+    assert spec["image"] == "docker.io/postgres:18.7"
+    assert {"name": "PGDATA", "value": "/var/lib/postgresql/18/docker"} in spec["env"]
+    # PostgreSQL 18 images keep each major version in a directory of its own under this path.
+    assert {"name": "data", "mountPath": "/var/lib/postgresql"} in spec["volumeMounts"]
+    resource(resources, "Service", DATABASE)
+
+
+def test_database_user_can_create_databases(charts: dict[str, Path]) -> None:
+    """infrahub-backup creates the database again when it restores it as the user of the task manager."""
+    resources = render(charts["infrahub"])
+
+    scripts = resource(resources, "ConfigMap", f"{DATABASE}-init-scripts")["data"]
+    rights = "10-task-manager-user-rights.sh"
+    assert "ALTER ROLE %I CREATEDB" in scripts[rights]
+    # PostgreSQL runs the scripts in the order of their names, and the user has to exist first.
+    assert sorted(scripts) == ["00-init-custom-user.sh", rights]
+
+
+def test_task_manager_connects_as_the_superuser_without_a_user_of_its_own(charts: dict[str, Path]) -> None:
+    values = {"prefect-server": {"postgres": {"customUser": {"name": ""}, "auth": {"password": "pw"}}}}
+
+    resources = render(charts["infrahub"], values)
+
+    assert database_url(resources) == f"postgresql+asyncpg://postgres:pw@{DATABASE}.tm:5432/postgres"
+
+
+def test_database_and_task_manager_read_the_same_existing_secret(charts: dict[str, Path]) -> None:
+    values = {
+        "prefect-server": {"postgres": {"customUser": {"existingSecret": "database"}}, "secret": {"create": False}}
+    }
+
+    resources = render(charts["infrahub"], values)
+
+    assert environment(resources, TASK_MANAGER)[DATABASE_URL_VARIABLE] == {
+        "secretKeyRef": {"name": "database", "key": "connection-string"}
+    }
+    spec = resource(resources, "StatefulSet", DATABASE)["spec"]["template"]["spec"]["containers"][0]
+    references = {variable["name"]: variable.get("valueFrom", {}).get("secretKeyRef") for variable in spec["env"]}
+    for key in ("CUSTOM_USER", "CUSTOM_PASSWORD", "CUSTOM_DB"):
+        assert references[key] == {"name": "database", "key": key}
+    assert not [r for r in resources if r["kind"] == "Secret" and "custom-user" in r["metadata"]["name"]]
+
+
+@pytest.mark.parametrize("chart", ["infrahub", "infrahub-enterprise"])
+def test_removed_postgresql_key_stops_the_render(charts: dict[str, Path], chart: str) -> None:
+    values = {"prefect-server": {"postgresql": {"enabled": False}}}
+
+    error = render_error(charts[chart], values, prefix=chart == "infrahub-enterprise")
+
+    assert "`prefect-server.postgresql`" in error
+    assert "Upgrading from a chart version before 6.0.0" in error
+
+
+@pytest.mark.parametrize(("values_file", "limit"), PRESET_DATABASE_CONNECTIONS.items(), ids=PRESET_DATABASE_CONNECTIONS)
+def test_size_preset_sets_the_connection_limit_of_the_database(
+    charts: dict[str, Path], values_file: str, limit: int
+) -> None:
+    chart = charts["infrahub-enterprise"]
+
+    resources = render(chart, {"global": {"env": CACHE}}, chart / values_file, prefix=True)
+
+    configuration = resource(resources, "ConfigMap", DATABASE)["data"]["postgresql.conf"]
+    assert re.findall(r"^\s*max_connections\s*=\s*(\d+)", configuration, flags=re.MULTILINE) == [str(limit)]
+
+
+def test_openshift_overlay_leaves_the_database_ids_to_the_cluster(charts: dict[str, Path]) -> None:
+    chart = charts["infrahub-enterprise"]
+
+    resources = render(chart, {"global": {"env": CACHE}}, chart / "values.openshift.yaml", prefix=True)
+
+    pod = resource(resources, "StatefulSet", DATABASE)["spec"]["template"]["spec"]
+    contexts = [pod.get("securityContext") or {}, *(c.get("securityContext") or {} for c in pod["containers"])]
+    assert not [context for context in contexts if {"runAsUser", "runAsGroup", "fsGroup"} & set(context)]
 
 
 def test_task_manager_keeps_the_labels_that_infrahub_backup_reads(charts: dict[str, Path]) -> None:
@@ -465,6 +539,21 @@ def test_global_env_reaches_every_infrahub_pod(charts: dict[str, Path]) -> None:
         assert (env[SIZE_VARIABLE], env["INFRAHUB_CACHE_PASSWORD"]) == ("large", "secret"), name
 
 
+def test_a_changed_database_password_restarts_the_task_manager(charts: dict[str, Path]) -> None:
+    """Kubernetes does not restart a pod when a Secret changes, but it does when an annotation of the pod changes."""
+
+    def checksums(values: dict | None) -> list[str]:
+        resources = render_separate_services(charts, values)
+        deployments = [resource(resources, "Deployment", n) for n in (TASK_MANAGER_DEPLOYMENT, BACKGROUND_SERVICES_DEPLOYMENT)]
+        return [d["spec"]["template"]["metadata"]["annotations"]["checksum/database-connection"] for d in deployments]
+
+    before = checksums(None)
+    after = checksums({"prefect-server": {"postgres": {"customUser": {"password": "changed"}}}})
+    assert before[0] == before[1]
+    assert after[0] == after[1]
+    assert before[0] != after[0]
+
+
 def test_env_of_a_component_takes_precedence_over_global_env(charts: dict[str, Path]) -> None:
     values = {
         "global": {"env": {"INFRAHUB_LOG_LEVEL": "WARNING", "INFRAHUB_WORKFLOW_ADDRESS": "tasks.example"}},
@@ -560,13 +649,11 @@ def test_secrets_reach_the_pods_in_the_order_of_their_precedence(charts: dict[st
 
 def test_task_manager_uses_another_postgresql_server(charts: dict[str, Path]) -> None:
     connection = {"host": "pg-rw.database.svc", "port": "5432", "database": "prefect", "username": "infrahub", "password": "pw"}
-    values = {"prefect-server": {"postgresql": {"enabled": False}, "secret": connection}}
+    values = {"prefect-server": {"postgres": {"enabled": False}, "secret": connection}}
 
     resources = render(charts["infrahub"], values)
 
-    reference = environment(resources, TASK_MANAGER)[DATABASE_URL_VARIABLE]["secretKeyRef"]
-    url = base64.b64decode(resource(resources, "Secret", reference["name"])["data"][reference["key"]]).decode()
-    assert url == "postgresql+asyncpg://infrahub:pw@pg-rw.database.svc:5432/prefect"
+    assert database_url(resources) == "postgresql+asyncpg://infrahub:pw@pg-rw.database.svc:5432/prefect"
     assert not [r for r in resources if r["kind"] == "StatefulSet"]
 
 

@@ -55,7 +55,7 @@ VALUE_REWRITES: dict[str, str] = {
     "database": "neo4j",
     "cache": "valkey",
     "message-queue": "rabbitmq",
-    "task-manager-db": "postgresql",
+    "task-manager-db": "postgres",
     # infrahub-server / infrahub-task-worker / prefect-server are identical
     # in Docker and K8s, so they don't need an entry.
 }
