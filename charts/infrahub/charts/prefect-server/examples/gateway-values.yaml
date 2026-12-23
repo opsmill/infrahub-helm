@@ -103,10 +103,10 @@ service:
   port: 4200
 
 # Database configuration
-postgresql:
+postgres:
   enabled: true
-  auth:
-    username: prefect
+  customUser:
+    name: prefect
     password: prefect-password
     database: prefect
 
