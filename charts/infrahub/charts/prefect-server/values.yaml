@@ -20,15 +20,15 @@ global:
       repository: ""
       # -- tag of the image. When empty, the task manager runs the same version and the same flavor as Infrahub: `global.infrahubTag`, or the version of Infrahub that the infrahub chart installs, and `global.infrahubImageFlavor`
       prefectTag: ""
-      # -- prefect image pull policy
-      pullPolicy: IfNotPresent
+      # -- pull policy of the image. When empty, it is `global.imagePullPolicy`
+      pullPolicy: ""
       ## Optionally specify an array of imagePullSecrets.
       ## Secrets must be manually created in the namespace.
       # ref: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/
       ## e.g:
       ## pullSecrets:
       ##   - myRegistryKeySecretName
-      # -- prefect image pull secrets
+      # -- names of the pull secrets of the image. When empty, they are the Secrets of `global.imagePullSecrets`
       pullSecrets: []
 
     # see here for a full list of possible environment variables - https://docs.prefect.io/latest/api-ref/prefect/settings/

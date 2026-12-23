@@ -61,11 +61,11 @@
                 },
                 "pullPolicy": {
                   "type": "string",
-                  "description": "prefect image pull policy"
+                  "description": "pull policy of the image (default: global.imagePullPolicy)"
                 },
                 "pullSecrets": {
                   "type": "array",
-                  "description": "prefect image pull secrets",
+                  "description": "names of the pull secrets of the image (default: global.imagePullSecrets)",
                   "items": {
                     "type": "string"
                   }
