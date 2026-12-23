@@ -89,5 +89,5 @@ infrahub:
       host: taskmanagerdb-rw
       port: "5432"
       database: prefect
-    postgresql:
+    postgres:
       enabled: false
