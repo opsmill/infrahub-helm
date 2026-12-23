@@ -2,6 +2,7 @@
 {{- include "prefect-server.validatePrefectServerApiSettings" . }}
 {{- include "prefect-server.validateMessaging" . }}
 {{- include "prefect-server.validateGatewayAPI" . }}
+{{- include "infrahub.taskManager.validateDatabase" . }}
 {{- if .Values.gateway.enabled }}
 Gateway API is enabled. Access Prefect via your Gateway's configured hostname(s):
 {{- $hostnames := include "gateway.hostnames" . | fromYamlArray }}

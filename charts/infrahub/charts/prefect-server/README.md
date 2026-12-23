@@ -221,28 +221,32 @@ Prefect does not read the Redis password from a separate setting when a URL is s
 
 #### Using the bundled PostgreSQL chart
 
-By default, Bitnami's PostgreSQL Helm Chart will be deployed. This is **not intended for production use**, and is only
+By default, the PostgreSQL Helm Chart of CloudPirates will be deployed, with PostgreSQL 18. This is **not intended for production use**, and is only
 included to provide a functional proof of concept installation.
 
 In this scenario, you'll need to provide _either one_ of the following fields:
 
-1. `postgresql.auth.password`: a password you want to set for the prefect user (default: `prefect-rocks`)
+1. `postgres.customUser.password`: a password you want to set for the prefect user (default: `prefect-rocks`)
 
-2. `postgresql.auth.existingSecret`: name of an existing secret in your cluster with the following field:
+2. `postgres.customUser.existingSecret`: name of an existing secret in your cluster with the following fields. Also set `secret.create` to `false`, so that the chart does not create a secret with the same name.
 
-    - `connection-string`: fully-quallified connection string in the format of `postgresql+asyncpg://{username}:{password}@{hostname}/{database}`
-        - username = `postgresql.auth.username`
-        - hostname = `<release-name>-postgresql.<release-namespace>:<postgresql.containerPorts.postgresql>`
-        - database = `postgresql.auth.database`
+    - `CUSTOM_USER`: name of the user of the task manager
+    - `CUSTOM_DB`: name of its database
+    - `CUSTOM_PASSWORD`: password of the user
+    - `connection-string`: fully-qualified connection string in the format of `postgresql+asyncpg://{username}:{password}@{hostname}/{database}`
+        - username, password and database = the values of the three other fields
+        - hostname = `<name of the PostgreSQL service>.<release-namespace>:<postgres.service.port>`. The service is named `<release-name>-postgres`, or `<release-name>-<postgres.nameOverride>` when `postgres.nameOverride` is set.
 
-Two secrets are created when not providing an existing secret name:
+Three secrets are created when not providing an existing secret name:
 1. `prefect-server-postgresql-connection`: used by the prefect-server deployment to connect to the postgresql database.
 
-2. `<release-name>-postgresql-0`: defines the `postgresql.auth.username`'s password on the postgresql server to allow successful authentication from the prefect server.
+2. `<name of the PostgreSQL service>-custom-user-credentials`: defines the name, the database and the password of `postgres.customUser` on the postgresql server to allow successful authentication from the prefect server.
+
+3. `<name of the PostgreSQL service>`: defines the password of the `postgres` superuser, `postgres.auth.password`.
 
 #### Using an external instance of PostgreSQL
 
-If you want to disable the bundled PostgreSQL chart and use an external instance, use the `externalDatabase` block. It is only for external databases; for databases managed by this chart, continue to configure the bundled PostgreSQL chart with `postgresql` or the embedded SQLite database with `sqlite`.
+If you want to disable the bundled PostgreSQL chart and use an external instance, use the `externalDatabase` block. It is only for external databases; for databases managed by this chart, continue to configure the bundled PostgreSQL chart with `postgres` or the embedded SQLite database with `sqlite`.
 
 Database connection configuration is applied in this order:
 
@@ -250,10 +254,10 @@ Database connection configuration is applied in this order:
 2. `externalDatabase.connectionString` uses a literal external database connection URL.
 3. `externalDatabase.existingSecret` with `externalDatabase.connectionStringSecretKey` reads a full external database connection URL from an existing Secret.
 4. `externalDatabase` component fields and Secret keys compose an external database connection URL from driver, username, password, host, port, and name.
-5. Existing `secret`/`postgresql` behavior is used when none of the above `externalDatabase` options are set.
+5. Existing `secret`/`postgres` behavior is used when none of the above `externalDatabase` options are set.
 
 ```yaml
-postgresql:
+postgres:
   enabled: false
 
 secret:
@@ -273,7 +277,7 @@ secret:
 If your external database credentials are split across Secret keys and values, use the `externalDatabase` block instead. This is useful for operators that create immutable credential Secrets, such as the Zalando Postgres Operator.
 
 ```yaml
-postgresql:
+postgres:
   enabled: false
 
 externalDatabase:
@@ -302,10 +306,11 @@ When `externalDatabase.connectionString` or `externalDatabase.connectionStringSe
         - name: db-ssl-secret
           mountPath: "/home/prefect/.postgresql"
           readOnly: true
-    postgresql:
+    postgres:
       enabled: false
-      auth:
-        existingSecret: external-db-connection-string
+    secret:
+      create: false
+      name: external-db-connection-string
     ```
 
 2. Create a secret to hold the ca certificate for the database with the key `root.crt`
@@ -367,7 +372,7 @@ SQLite is only recommended for lightweight, single-server deployments.
 To use SQLite for the database, provide the following configuration values:
 
 ```yaml
-postgresql:
+postgres:
   enabled: false
 sqlite:
   enabled: true
@@ -395,8 +400,8 @@ the HorizontalPodAutoscaler.
 | Repository | Name | Version |
 |------------|------|---------|
 | https://charts.bitnami.com/bitnami | common | 2.41.0 |
-| https://charts.bitnami.com/bitnami | postgresql | 12.12.10 |
 | https://charts.bitnami.com/bitnami | redis | 28.1.0 |
+| oci://registry-1.docker.io/cloudpirates | postgres | 0.23.0 |
 
 ## Values
 
@@ -547,15 +552,14 @@ the HorizontalPodAutoscaler.
 | migrations.tolerations | list | `[]` | tolerations for migration job pods assignment |
 | nameOverride | string | `""` | partially overrides common.names.name |
 | namespaceOverride | string | `""` | fully override common.names.namespace |
-| postgresql.auth.database | string | `"server"` | name for a custom database |
-| postgresql.auth.enablePostgresUser | bool | `false` | determines whether an admin user is created within postgres |
-| postgresql.auth.password | string | `"prefect-rocks"` | password for the custom user. Ignored if `auth.existingSecret` with key `password` is provided |
-| postgresql.auth.username | string | `"prefect"` | name for a custom user |
-| postgresql.enabled | bool | `true` | enable use of bitnami/postgresql subchart |
-| postgresql.image.repository | string | `"bitnamilegacy/postgresql"` | Image repository.  Defaults to legacy bitnami repository for postgres 14.13.0 availability. |
-| postgresql.image.tag | string | `"14.13.0"` | Version tag, corresponds to tags at https://hub.docker.com/layers/bitnamilegacy/postgresql/ |
-| postgresql.primary.initdb.user | string | `"postgres"` | specify the PostgreSQL username to execute the initdb scripts |
-| postgresql.primary.persistence.enabled | bool | `false` | enable PostgreSQL Primary data persistence using PVC |
+| postgres.auth.password | string | `"postgres"` | password for the `postgres` superuser. The server connects as this user only when `customUser.name` is empty |
+| postgres.customUser.database | string | `"server"` | name for a custom database, which the custom user owns |
+| postgres.customUser.existingSecret | string | `""` | name of an existing Secret with the keys `CUSTOM_USER`, `CUSTOM_DB`, `CUSTOM_PASSWORD` and `connection-string`. When set, also set `secret.create` to `false` |
+| postgres.customUser.name | string | `"prefect"` | name for a custom user |
+| postgres.customUser.password | string | `"prefect-rocks"` | password for the custom user, which the chart writes in the connection string |
+| postgres.enabled | bool | `true` | enable use of cloudpirates/postgres subchart |
+| postgres.image.tag | string | `"18.7"` | Version tag, corresponds to tags at https://hub.docker.com/_/postgres. PostgreSQL does not open the data directory of another major version: to change the major version, dump the database, start the new version and restore the dump |
+| postgres.persistence.enabled | bool | `false` | enable PostgreSQL data persistence using PVC |
 | redis.architecture | string | `"standalone"` | Redis architecture Note: Prefect currently only supports standalone Redis deployments. |
 | redis.enabled | bool | `false` | enable use of bitnami/redis subchart if backgroundServices.runAsSeparateDeployment=true, you must set this to true or provide your own redis instance |
 | redis.image.repository | string | `"bitnamilegacy/redis"` | Image repository.  Defaults to legacy bitnami repository for redis 8.2.1 availability. |
