@@ -115,21 +115,16 @@ def render(chart: Path, values: dict | None = None, values_file: Path | None = N
 
 
 def render_separate_services(charts: dict[str, Path], values: dict | None = None) -> list[dict]:
-    """Render the infrahub-enterprise chart with separate background services and the upgrade job.
+    """Render the infrahub-enterprise chart, which separates the background services by default, and the upgrade job.
 
     Valkey is turned off in these tests, so the values name a cache server.
     """
-    base = {
-        "global": {"env": CACHE},
-        "upgrade": {"enabled": True},
-        "prefect-server": {"backgroundServices": {"runAsSeparateDeployment": True}},
-    }
+    base = {"global": {"env": CACHE}, "upgrade": {"enabled": True}}
     return render(charts["infrahub-enterprise"], _merge(base, values or {}), prefix=True)
 
 
-def _separate_services_with(cache: dict, background_services: dict | None = None, **global_values: list[str]) -> dict:
-    services = _merge({"runAsSeparateDeployment": True}, background_services or {})
-    return {"global": {"env": cache, **global_values}, "prefect-server": {"backgroundServices": services}}
+def _values_with(cache: dict, background_services: dict | None = None, **global_values: list[str]) -> dict:
+    return {"global": {"env": cache, **global_values}, "prefect-server": {"backgroundServices": background_services or {}}}
 
 
 def render_error(chart: Path, values: dict, prefix: bool = False) -> str:
@@ -380,9 +375,10 @@ def test_infrahub_pods_get_no_prefect_variable(charts: dict[str, Path]) -> None:
 
 
 def test_background_services_run_in_the_task_manager_when_they_are_not_separate(charts: dict[str, Path]) -> None:
-    values = {"prefect-server": {"backgroundServices": {"runAsSeparateDeployment": False}}}
+    """The task manager then exchanges no messages through Redis, so the values do not have to name a cache server."""
+    values = {"upgrade": {"enabled": True}, "prefect-server": {"backgroundServices": {"runAsSeparateDeployment": False}}}
 
-    resources = render_separate_services(charts, values)
+    resources = render(charts["infrahub-enterprise"], values, prefix=True)
 
     assert BACKGROUND_SERVICES not in pods(resources)
     for name in (*INFRAHUB_CONTAINERS, TASK_MANAGER):
@@ -529,7 +525,7 @@ def test_global_env_accepts_numbers_booleans_and_empty_values(charts: dict[str, 
     ids=["size", "address-and-retention", "url", "password"],
 )
 def test_settings_that_only_the_api_server_has_stop_the_render(charts: dict[str, Path], env: dict, names: str) -> None:
-    values = _merge(_separate_services_with(CACHE), {"infrahubServer": {"infrahubServer": {"env": env}}})
+    values = _merge(_values_with(CACHE), {"infrahubServer": {"infrahubServer": {"env": env}}})
 
     error = render_error(charts["infrahub-enterprise"], values, prefix=True)
 
@@ -582,7 +578,7 @@ def test_task_manager_uses_another_postgresql_server(charts: dict[str, Path]) ->
 def test_separate_background_services_without_a_usable_cache_server_stop_the_render(
     charts: dict[str, Path], cache: dict, redis: dict, message: str
 ) -> None:
-    values = _separate_services_with(cache, {"messaging": {"redis": redis}})
+    values = _values_with(cache, {"messaging": {"redis": redis}})
 
     assert message in render_error(charts["infrahub-enterprise"], values, prefix=True)
 
@@ -590,11 +586,11 @@ def test_separate_background_services_without_a_usable_cache_server_stop_the_ren
 @pytest.mark.parametrize(
     "values",
     [
-        _separate_services_with(CACHE_URL),
-        _separate_services_with(CACHE_URL, {"messaging": {"redis": {"url": "redis://cache.example:6379/5"}}}),
-        _separate_services_with({**CACHE, "INFRAHUB_CACHE_TLS_ENABLED": "true"}),
-        _separate_services_with({}, envFromExistingSecrets=["cache-settings"]),
-        _separate_services_with({}, {"extraEnvVarsSecret": "cache-settings"}),
+        _values_with(CACHE_URL),
+        _values_with(CACHE_URL, {"messaging": {"redis": {"url": "redis://cache.example:6379/5"}}}),
+        _values_with({**CACHE, "INFRAHUB_CACHE_TLS_ENABLED": "true"}),
+        _values_with({}, envFromExistingSecrets=["cache-settings"]),
+        _values_with({}, {"extraEnvVarsSecret": "cache-settings"}),
     ],
     ids=["url", "url-of-another-database", "tls", "settings-in-a-shared-secret", "settings-in-a-secret"],
 )
@@ -611,7 +607,8 @@ def test_infrahub_chart_runs_the_background_services_in_the_task_manager(charts:
 
 def test_infrahub_chart_names_the_enterprise_chart_for_separate_background_services(charts: dict[str, Path]) -> None:
     arguments = {"args": ["infrahub", "tasks", "background-services"]}
-    for values in (_separate_services_with(CACHE), _separate_services_with(CACHE, arguments)):
+    for services in ({}, arguments):
+        values = _values_with(CACHE, {"runAsSeparateDeployment": True, **services})
         assert "Use the infrahub-enterprise chart" in render_error(charts["infrahub"], values)
 
 
@@ -636,5 +633,5 @@ def test_enterprise_task_manager_runs_the_enterprise_image(charts: dict[str, Pat
 
     resources = render(chart, {"global": {"env": CACHE}}, values_file=chart / values_file if values_file else None, prefix=True)
 
-    for name in set(TASK_MANAGER_CONTAINERS) & set(pods(resources)):
+    for name in TASK_MANAGER_CONTAINERS:
         assert container(resources, name)["image"] == f"registry.opsmill.io/opsmill/infrahub-enterprise:{app_version()}", name
