@@ -14,12 +14,12 @@ commonAnnotations: {}
 global:
   prefect:
     image:
-      # -- prefect image repository
-      repository: prefecthq/prefect
-      ## prefect tag is pinned to the latest available image tag at packaging time.  Update the value here to
-      ## override pinned tag
-      # -- prefect image tag (immutable tags are recommended)
-      prefectTag: 3.9.0-python3.11
+      # -- registry of the image, when `global.prefect.image.repository` is empty
+      registry: registry.opsmill.io
+      # -- repository of the image, with its registry. When empty, the task manager runs the image of Infrahub: `global.prefect.image.registry` and `global.infrahubRepository`
+      repository: ""
+      # -- tag of the image. When empty, the task manager runs the same version and the same flavor as Infrahub: `global.infrahubTag`, or the version of Infrahub that the infrahub chart installs, and `global.infrahubImageFlavor`
+      prefectTag: ""
       # -- prefect image pull policy
       pullPolicy: IfNotPresent
       ## Optionally specify an array of imagePullSecrets.
