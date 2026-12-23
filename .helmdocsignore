@@ -1,0 +1,2 @@
+# helm-docs would write the README of the copy again with each run. The commits that change the copy update it.
+charts/infrahub/charts/prefect-server
