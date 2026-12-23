@@ -34,7 +34,7 @@ spec:
       containers:
       - name: pre-upgrade-migration
         image: {{ include "infrahub.taskManager.image" . | quote }}
-        imagePullPolicy: {{ .Values.global.prefect.image.pullPolicy }}
+        imagePullPolicy: {{ .Values.global.prefect.image.pullPolicy | default .Values.global.imagePullPolicy }}
         {{- if .Values.migrations.entrypoint }}
         command: {{- toYaml .Values.migrations.entrypoint | nindent 10 }}
         {{- end }}
@@ -67,11 +67,8 @@ spec:
       {{- if .Values.migrations.tolerations }}
       tolerations: {{- include "common.tplvalues.render" (dict "value" .Values.migrations.tolerations "context" .) | nindent 8 }}
       {{- end }}
-      {{- if .Values.global.prefect.image.pullSecrets }}
-      imagePullSecrets:
-      {{- range .Values.global.prefect.image.pullSecrets }}
-        - name: {{ . }}
-      {{- end }}
+      {{- with include "infrahub.taskManager.imagePullSecrets" . }}
+      {{- . | nindent 6 }}
       {{- end }}
       {{- with .Values.migrations.podSecurityContext }}
       securityContext: {{- . | toYaml | nindent 8 }}

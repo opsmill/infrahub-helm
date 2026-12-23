@@ -496,8 +496,8 @@ the HorizontalPodAutoscaler.
 | gateway.name | string | `""` | Gateway resource name (defaults to chart fullname if not set) |
 | global.prefect.env | list | `[]` | array with environment variables to add to all deployments |
 | global.prefect.image.prefectTag | string | `""` | tag of the image. When empty, the task manager runs the same version and the same flavor as Infrahub: `global.infrahubTag`, or the version of Infrahub that the infrahub chart installs, and `global.infrahubImageFlavor` |
-| global.prefect.image.pullPolicy | string | `"IfNotPresent"` | prefect image pull policy |
-| global.prefect.image.pullSecrets | list | `[]` | prefect image pull secrets |
+| global.prefect.image.pullPolicy | string | `""` | pull policy of the image. When empty, it is `global.imagePullPolicy` |
+| global.prefect.image.pullSecrets | list | `[]` | names of the pull secrets of the image. When empty, they are the Secrets of `global.imagePullSecrets` |
 | global.prefect.image.registry | string | `"registry.opsmill.io"` | registry of the image, when `global.prefect.image.repository` is empty |
 | global.prefect.image.repository | string | `""` | repository of the image, with its registry. When empty, the task manager runs the image of Infrahub: `global.prefect.image.registry` and `global.infrahubRepository` |
 | httproute.annotations | object | `{}` | additional annotations for the HTTPRoute resource |

@@ -33,11 +33,8 @@ spec:
         {{- include "common.tplvalues.render" (dict "value" .Values.server.podLabels "context" $) | nindent 8 }}
         {{- end }}
     spec:
-      {{- if .Values.global.prefect.image.pullSecrets }}
-      imagePullSecrets:
-      {{- range .Values.global.prefect.image.pullSecrets }}
-        - name: {{ . }}
-      {{- end }}
+      {{- with include "infrahub.taskManager.imagePullSecrets" . }}
+      {{- . | nindent 6 }}
       {{- end }}
       serviceAccountName: {{ template "server.serviceAccountName" . }}
       automountServiceAccountToken: {{ .Values.server.automountServiceAccountToken }}
@@ -66,7 +63,7 @@ spec:
       containers:
         - name: prefect-server
           image: {{ include "infrahub.taskManager.image" . | quote }}
-          imagePullPolicy: {{ .Values.global.prefect.image.pullPolicy }}
+          imagePullPolicy: {{ .Values.global.prefect.image.pullPolicy | default .Values.global.imagePullPolicy }}
           command:
             {{- if .Values.server.command }}
             {{- .Values.server.command | toYaml | nindent 12 }}
