@@ -8,7 +8,7 @@
 # or fsGroup outside the range allocated to the namespace, and assigns a uid
 # from that range itself. The defaults this chart ships (1000 for Infrahub, its
 # task manager and Valkey, 7474 for Neo4j, 1001 for the background services of the
-# task manager and the Bitnami PostgreSQL chart) all fall outside it.
+# task manager, 999 for PostgreSQL) all fall outside it.
 #
 # Layer this file on top of a config preset, last:
 #
@@ -16,9 +16,9 @@
 #
 # Only use it on a cluster that assigns a uid of its own. Kubernetes does not:
 # with the security contexts gone, every container falls back to the uid baked
-# into its image, which for the Neo4j and Valkey images is root - Neo4j then
-# refuses to start, and Kubernetes does not start the Valkey container, which
-# the Valkey chart marks `runAsNonRoot`.
+# into its image, which for the Neo4j, Valkey and PostgreSQL images is root -
+# Neo4j then refuses to start, and Kubernetes does not start the Valkey and
+# PostgreSQL containers, which their charts mark `runAsNonRoot`.
 #
 # The clearing has to be done from a values file. `--set <key>=null` is ignored
 # by Helm 3, which keeps the chart default; a null inside a `-f` file removes
@@ -103,14 +103,15 @@ infrahub:
     backgroundServices:
       podSecurityContext: null
       containerSecurityContext: null
-    # Bitnami charts gate their security contexts behind an `enabled` flag
-    # rather than honouring a null.
-    postgresql:
-      primary:
-        podSecurityContext:
-          enabled: false
-        containerSecurityContext:
-          enabled: false
+    # The PostgreSQL chart pins 999. It leaves these ids out by itself when the
+    # cluster has the OpenShift route API; clearing them here does not depend on
+    # that detection.
+    postgres:
+      podSecurityContext:
+        fsGroup: null
+      containerSecurityContext:
+        runAsUser: null
+        runAsGroup: null
 
   # The Valkey chart pins uid, gid and fsGroup 1000. `restricted-v2` accepts its
   # other settings (no privilege escalation, read-only root filesystem,
