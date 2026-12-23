@@ -24,3 +24,5 @@
 # towncrier changelog (not part of the packaged chart)
 towncrier.toml
 changelog/
+# Upstream version of the prefect-server chart in charts/ (only used in the repository)
+.upstream-source

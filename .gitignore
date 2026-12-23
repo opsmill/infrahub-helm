@@ -113,7 +113,7 @@ scheduler.json
 *.out
 
 # Helm stuff
-charts/*/charts
+charts/*/charts/*
 requirements.lock
 Chart.lock
 
@@ -137,3 +137,10 @@ charts/infrahub-observability/files/*
 
 # Claude Code session state
 .claude/
+
+# The copy of the upstream prefect-server chart is committed with its Chart.lock, without
+# the charts that it depends on: scripts/update-chart-dependencies.sh downloads these.
+# These lines stay last, because the last pattern that matches a file decides.
+!charts/infrahub/charts/prefect-server/
+!charts/infrahub/charts/prefect-server/**
+charts/infrahub/charts/prefect-server/charts/
