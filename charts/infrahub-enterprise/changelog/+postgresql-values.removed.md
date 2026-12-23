@@ -1,0 +1,4 @@
+Removed the `infrahub.prefect-server.postgresql` values. The database of the task manager now has its values under `infrahub.prefect-server.postgres`, which are those of the [PostgreSQL chart of CloudPirates](https://github.com/CloudPirates-io/helm-charts/tree/main/charts/postgres). The upgrade stops with a message while your values hold the `infrahub.prefect-server.postgresql` key. The table [New key for each `prefect-server.postgresql` key](https://github.com/opsmill/infrahub-helm/blob/stable/docs/task-manager-database.md#new-key-for-each-prefect-serverpostgresql-key) lists the new key for each old key.
+
+- The size presets set the connection limit of the database with `infrahub.prefect-server.postgres.config.postgresql.max_connections`, instead of `POSTGRESQL_MAX_CONNECTIONS`. The limits do not change.
+- `values.openshift.yaml` clears the user, group and fsGroup IDs of the new PostgreSQL pod.
