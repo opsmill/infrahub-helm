@@ -31,11 +31,8 @@ spec:
         {{- include "common.tplvalues.render" (dict "value" .Values.backgroundServices.podLabels "context" $) | nindent 8 }}
         {{- end }}
     spec:
-      {{- if .Values.global.prefect.image.pullSecrets }}
-      imagePullSecrets:
-      {{- range .Values.global.prefect.image.pullSecrets }}
-        - name: {{ . }}
-      {{- end }}
+      {{- with include "infrahub.taskManager.imagePullSecrets" . }}
+      {{- . | nindent 6 }}
       {{- end }}
       serviceAccountName: {{ if .Values.backgroundServices.serviceAccount.create }}{{ template "backgroundServices.serviceAccountName" . }}{{ else if .Values.backgroundServices.serviceAccount.name }}{{ .Values.backgroundServices.serviceAccount.name }}{{ else }}{{ template "server.serviceAccountName" . }}{{ end }}
       automountServiceAccountToken: {{ .Values.backgroundServices.automountServiceAccountToken }}
@@ -64,7 +61,7 @@ spec:
       containers:
         - name: prefect-background-services
           image: {{ include "infrahub.taskManager.image" . | quote }}
-          imagePullPolicy: {{ .Values.global.prefect.image.pullPolicy }}
+          imagePullPolicy: {{ .Values.global.prefect.image.pullPolicy | default .Values.global.imagePullPolicy }}
           command:
             {{- if .Values.backgroundServices.command }}
             {{- .Values.backgroundServices.command | toYaml | nindent 12 }}
