@@ -14,6 +14,8 @@ The Infrahub configuration is structured as follows:
 
 Using environment variables is also possible and recommended to set or override existing configuration values.
 
+With Infrahub 1.13 or later, set only the retention variables you want to override in `prefect-server.global.prefect.env`. If you run background services in a separate pod, start them with `infrahub tasks background-services` so they use the same settings as the API.
+
 It is possible to use Kubernetes secrets to configure credentials required by Infrahub such as the database credentials.
 The `envFromExistingSecret` parameter is available to pass environment variables from Kubernetes secrets.
 
@@ -261,8 +263,8 @@ The chart offers the ability to configure persistence for the database and other
 | serviceAccount.annotations | object | `{}` | Annotations to add to the ServiceAccount |
 | serviceAccount.create | bool | `false` | Create a ServiceAccount for the Infrahub pods |
 | serviceAccount.name | string | `""` | Name of the ServiceAccount to use (auto-generated if empty and create is true; if empty and create is false, the field is omitted from pod specs) |
-| upgrade.enabled | bool | `false` | Whether to run infrahub upgrade as a post-install/pre-upgrade hook job |
-| upgrade.extraArgs | list | `[]` | Additional arguments passed to the `infrahub upgrade` command, e.g. ["--rebase-branches"] to rebase open branches after migrations that require it |
+| upgrade.enabled | bool | `false` | Whether to run `infrahub upgrade` as a post-install/pre-upgrade hook job. With an Infrahub 1.13 or later image, the job passes `--no-task-history-cleanup`, because Helm waits at most 5 minutes for a hook by default and the cleanup of a large task history can take longer. To clean up the task history after the upgrade, run `infrahub tasks flush flow-runs` with its `--rewrite` option. |
+| upgrade.extraArgs | list | `[]` | Additional arguments passed to the `infrahub upgrade` command, after the arguments the chart sets, e.g. ["--rebase-branches"] to rebase open branches after migrations that require it |
 | valkey.enabled | bool | `true` | Deploy Valkey for the cache and the message bus of Infrahub. When false, Infrahub needs your own Redis 7.2 or later: see "Message bus" in the README. |
 | valkey.nameOverride | string | `"cache"` |  |
 | valkey.persistence | object | `{"enabled":false}` | Store the Valkey data on a persistent volume, of the size `valkey.persistence.size`. Without it, the cache and the messages that wait in it are lost when the pod is replaced. |

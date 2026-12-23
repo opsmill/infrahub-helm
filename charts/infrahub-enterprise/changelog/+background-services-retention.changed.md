@@ -1,0 +1,1 @@
+Updated all five Enterprise sizing presets to wait for the Prefect API health check to succeed before starting `infrahub tasks background-services`, so cleanup applies the configured retention settings. The command requires an Infrahub 1.13 or later image.
