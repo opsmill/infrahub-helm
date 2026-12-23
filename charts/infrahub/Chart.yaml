@@ -36,7 +36,6 @@ dependencies:
     condition: valkey.enabled
   - name: prefect-server
     version: "2026.10.21032730"
-    repository: "https://prefecthq.github.io/prefect-helm"
     condition: prefect-server.enabled
   - name: infrahub-backup
     version: "1.8.0"
