@@ -47,13 +47,17 @@
             "image": {
               "type": "object",
               "properties": {
+                "registry": {
+                  "type": "string",
+                  "description": "registry of the image, when repository is empty"
+                },
                 "repository": {
                   "type": "string",
-                  "description": "prefect image repository"
+                  "description": "repository of the image, with its registry (default: the image of Infrahub)"
                 },
                 "prefectTag": {
                   "type": "string",
-                  "description": "prefect image tag (immutable tags are recommended)"
+                  "description": "tag of the image (default: the tag of the image of Infrahub)"
                 },
                 "pullPolicy": {
                   "type": "string",
