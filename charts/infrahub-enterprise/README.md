@@ -93,7 +93,7 @@ Use the overlay only on a cluster that assigns a uid of its own. Plain Kubernete
 
 | Repository | Name | Version |
 |------------|------|---------|
-| oci://registry.opsmill.io/opsmill/chart | infrahub | 5.0.0 |
+| oci://registry.opsmill.io/opsmill/chart | infrahub | 6.0.0 |
 
 ## Values
 
@@ -145,6 +145,7 @@ Use the overlay only on a cluster that assigns a uid of its own. Plain Kubernete
 | infrahub.prefect-server.backgroundServices.args | list | `["infrahub","tasks","background-services"]` | Arguments of the background services |
 | infrahub.prefect-server.backgroundServices.command | list | `["/usr/bin/tini","-g","--"]` | Entrypoint of the background services |
 | infrahub.prefect-server.backgroundServices.extraInitContainers | list | One init container that waits for the task manager API | Init containers of the background services pods. The default one waits until the task manager API answers its health check, because the API server creates the tables of the database when it starts and the background services need these tables. |
+| infrahub.prefect-server.backgroundServices.podAnnotations | object | `{"checksum/database-connection":"{{ include (print .Template.BasePath \"/secret.yaml\") . | sha256sum }}"}` | Annotations of the background services pods. The checksum restarts the pods when the connection to the database changes. |
 | infrahub.prefect-server.backgroundServices.podLabels | object | `{"infrahub/service":"task-manager-background-svc"}` | Labels of the background services pods. infrahub-backup finds the background services through the `infrahub/service` label. |
 | infrahub.prefect-server.backgroundServices.runAsSeparateDeployment | bool | `false` | Run the background services of the task manager, such as its scheduler, in their own Deployment. When `false`, the task manager API server runs them. When `true`, the chart sets `INFRAHUB_TASK_MANAGER_DISTRIBUTED` to `true` on the pods that load the Infrahub configuration, and the task manager exchanges its messages through the cache server of Infrahub, or through the server that `messaging.redis` names. Set it to `true` to run more than one replica of the task manager API server. |
 | infrahub.prefect-server.server.containerSecurityContext.readOnlyRootFilesystem | bool | `false` |  |
