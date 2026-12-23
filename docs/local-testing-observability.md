@@ -41,7 +41,7 @@ kubectl create namespace infrahub
 From the repository root:
 
 ```sh
-helm dependency update charts/infrahub
+./scripts/update-chart-dependencies.sh charts/infrahub
 helm install infrahub charts/infrahub \
     --namespace infrahub \
     --wait --timeout 15m

@@ -31,6 +31,6 @@ template-observability: deps-observability
 lint:
 	@for chart in charts/*/; do \
 	    echo "==> linting $$chart"; \
-	    helm dependency update "$$chart" >/dev/null; \
+	    ./scripts/update-chart-dependencies.sh "$$chart" >/dev/null; \
 	    helm lint "$$chart"; \
 	done
