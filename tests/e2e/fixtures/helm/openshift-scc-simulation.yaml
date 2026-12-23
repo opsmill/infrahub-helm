@@ -19,6 +19,8 @@ infrahub:
   prefect-server:
     server:
       podSecurityContext: *scc
+    backgroundServices:
+      podSecurityContext: *scc
     postgresql:
       primary:
         podSecurityContext:
