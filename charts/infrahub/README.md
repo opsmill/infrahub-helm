@@ -83,7 +83,7 @@ The chart offers the ability to configure persistence for the database and other
 
 | Repository | Name | Version |
 |------------|------|---------|
-| https://helm.neo4j.com/neo4j/ | neo4j | 2026.5.0 |
+| https://helm.neo4j.com/neo4j/ | neo4j | 2026.10.1 |
 | https://prefecthq.github.io/prefect-helm | prefect-server | 2026.10.21032730 |
 | https://valkey.io/valkey-helm/ | valkey | 1.1.1 |
 | oci://registry.opsmill.io/opsmill/chart | infrahub-backup | 1.8.0 |
