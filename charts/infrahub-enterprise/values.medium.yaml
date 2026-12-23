@@ -40,11 +40,10 @@ infrahub:
         memory: 1536Mi
         ephemeral-storage: 2Gi
   prefect-server:
-    postgresql:
-      primary:
-        extraEnvVars:
-          - name: POSTGRESQL_MAX_CONNECTIONS
-            value: "500"
+    postgres:
+      config:
+        postgresql:
+          max_connections: 500
     server:
       replicaCount: 2
     backgroundServices:
