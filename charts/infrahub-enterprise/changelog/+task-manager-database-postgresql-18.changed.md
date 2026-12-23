@@ -1,0 +1,5 @@
+The `infrahub` chart 6.0.0 installs the database of the task manager as PostgreSQL 18.7, from the PostgreSQL chart of CloudPirates and the official `postgres` image. It replaces PostgreSQL 14.13 from the PostgreSQL chart of Bitnami.
+
+- `helm upgrade` does not copy the content of the database: PostgreSQL 18 starts empty. If the database has a persistent volume and you want to keep the task history, dump the database before the upgrade and restore the dump after it, as [Moving a persistent task manager database to PostgreSQL 18](https://github.com/opsmill/infrahub-helm/blob/stable/docs/task-manager-database.md#moving-a-persistent-task-manager-database-to-postgresql-18) describes.
+- With the default values, the database has no persistent volume. After the upgrade, run `infrahub tasks init` and `infrahub upgrade --no-task-history-cleanup` in a pod of the API server. Until then, Infrahub runs no task and sends no webhook.
+- The StatefulSet, the Service and the Secret of the database are named `<release>-task-manager-db` instead of `<release>-postgresql`. The volume claim `data-<release>-postgresql-0` stays after the upgrade: delete it yourself.
