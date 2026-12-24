@@ -482,15 +482,15 @@ backgroundServices:
       # requires existingSecret. the URL from the secret takes precedence over the url field.
       existingSecretUrlKey: ""
 
-      # -- redis hostname
+      # -- redis hostname. When it is empty and no URL is set, the task manager uses the cache server of Infrahub, with the `INFRAHUB_CACHE_*` variables of `global.env` and of the Secrets in `global.envFromExistingSecrets`
       # if using the built-in redis subchart, this will be automatically set to the redis subchart's service name
       host: ""
 
       # -- redis port
       port: 6379
 
-      # -- redis database number
-      db: 0
+      # -- redis database number. Infrahub keeps its cache in database 0 by default, and the task manager keeps the queue of its background services in database 2 unless `messaging.docket` is set. When you select another database of the cache server of Infrahub and a Secret holds the password of that server, also name the Secret in `messaging.redis.existingSecret`
+      db: 1
 
       # -- redis username, leave empty to use no authentication
       # if using the built-in redis subchart, this will be automatically set to the redis subchart's username value
