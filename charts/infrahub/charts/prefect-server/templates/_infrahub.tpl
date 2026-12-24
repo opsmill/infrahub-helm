@@ -77,3 +77,66 @@ The Secrets of `global.envFromExistingSecrets`, as `envFrom` entries of a contai
     name: {{ . }}
 {{- end }}
 {{- end -}}
+
+{{/*
+"true" when `backgroundServices.messaging.redis` names no server. Infrahub then connects the task
+manager to its own cache server.
+*/}}
+{{- define "infrahub.taskManager.usesCacheServer" -}}
+{{- $redis := .Values.backgroundServices.messaging.redis -}}
+{{- if not (or .Values.redis.enabled $redis.host $redis.url $redis.existingSecretUrlKey) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+Variables that select another database of the cache server of Infrahub. Infrahub builds the
+connection to database 1 itself, so the result is empty for that database.
+*/}}
+{{- define "infrahub.taskManager.cacheServerDatabase" -}}
+{{- $redis := .Values.backgroundServices.messaging.redis -}}
+{{- if ne (toString $redis.db) "1" }}
+{{- $settings := include "infrahub.taskManager.settings" . | fromYaml }}
+- name: PREFECT_REDIS_MESSAGING_HOST
+  value: {{ $settings.INFRAHUB_CACHE_ADDRESS | quote }}
+- name: PREFECT_REDIS_MESSAGING_PORT
+  value: {{ $settings.INFRAHUB_CACHE_PORT | quote }}
+- name: PREFECT_REDIS_MESSAGING_SSL
+  value: {{ $settings.INFRAHUB_CACHE_TLS_ENABLED | default "false" | quote }}
+- name: PREFECT_REDIS_MESSAGING_DB
+  value: {{ $redis.db | quote }}
+{{- with $redis.username | default $settings.INFRAHUB_CACHE_USERNAME }}
+- name: PREFECT_REDIS_MESSAGING_USERNAME
+  value: {{ . | quote }}
+{{- end }}
+{{- if $redis.existingSecret }}
+- name: PREFECT_REDIS_MESSAGING_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ $redis.existingSecret }}
+      key: {{ $redis.existingSecretPasswordKey | default "redis-password" }}
+{{- else }}
+{{- with $redis.password | default $settings.INFRAHUB_CACHE_PASSWORD }}
+- name: PREFECT_REDIS_MESSAGING_PASSWORD
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/*
+Stops the installation when `backgroundServices.messaging.redis` describes a server without naming
+it. A user name, a password or a Secret for the cache server of Infrahub is valid when the values
+select another database of that server.
+*/}}
+{{- define "infrahub.taskManager.validateMessaging" -}}
+{{- $redis := .Values.backgroundServices.messaging.redis -}}
+{{- if and .Values.backgroundServices.runAsSeparateDeployment (include "infrahub.taskManager.usesCacheServer" .) -}}
+{{- $credentials := or $redis.username $redis.password $redis.existingSecret -}}
+{{- $isDefaultDatabase := eq (toString $redis.db) "1" -}}
+{{- if or $redis.ssl (ne (toString $redis.port) "6379") (and $credentials $isDefaultDatabase) -}}
+{{- fail "backgroundServices.messaging.redis sets a port, a user name, a password, a Secret or TLS, but no host. Set backgroundServices.messaging.redis.host, or remove these values to use the cache server of Infrahub." -}}
+{{- end -}}
+{{- if and (not $isDefaultDatabase) (get (.Values.global.env | default dict) "INFRAHUB_CACHE_URL") -}}
+{{- fail "INFRAHUB_CACHE_URL gives the cache server of Infrahub as a URL, so backgroundServices.messaging.redis.db cannot select another database of that server. Remove this value to use database 1, or set backgroundServices.messaging.redis.url to the URL of the server with the database number that you need." -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
