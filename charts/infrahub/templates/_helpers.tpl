@@ -104,6 +104,63 @@ is not a version number, such as a branch name, gets the option.
 {{- end }}
 
 {{/*
+Stops the installation with a message when the values hold a combination that cannot work.
+*/}}
+{{- define "infrahub-helm.validateValues" -}}
+{{- $prefectServer := index .Values "prefect-server" -}}
+{{- if $prefectServer.enabled -}}
+{{- $backgroundServices := $prefectServer.backgroundServices -}}
+{{- if and $backgroundServices.runAsSeparateDeployment (not $backgroundServices.command) -}}
+{{- fail "prefect-server.backgroundServices.runAsSeparateDeployment is true, but prefect-server.backgroundServices.command is empty, and the Infrahub image has no default command for the background services. Use the infrahub-enterprise chart, which sets the command, or set prefect-server.backgroundServices.runAsSeparateDeployment to false, so that the task manager API server runs the background services." -}}
+{{- end -}}
+{{- with include "infrahub-helm.taskManager.differentSettings" . -}}
+{{- fail (printf "The API server and the task manager must have the same value for %s. Set these variables in global.env, which both of them read, and not in the env of the API server. Also set INFRAHUB_CACHE_ADDRESS and INFRAHUB_CACHE_PORT in global.env when you turn Valkey off or change the name or the port of its Service." .) -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Names of the settings that the API server and the task manager need to share and that have two
+different values, separated by commas. The prefect-server chart cannot read the values of this
+chart outside `global`, so it cannot find these differences itself. The cache server counts only
+with separate background services, because the task manager does not connect to it without them.
+Left out: a setting that a Secret or a ConfigMap can hold, and a setting that the values give
+directly to the task manager.
+*/}}
+{{- define "infrahub-helm.taskManager.differentSettings" -}}
+{{- $prefectServer := index .Subcharts "prefect-server" -}}
+{{- $server := $prefectServer.Values.server -}}
+{{- $backgroundServices := $prefectServer.Values.backgroundServices -}}
+{{- $infrahubServer := .Values.infrahubServer.infrahubServer -}}
+{{- $taskManagerSettings := include "infrahub.taskManager.settings" $prefectServer | fromYaml -}}
+{{- $serverEnv := mergeOverwrite (dict) (deepCopy (.Values.global.env | default dict)) (deepCopy ($infrahubServer.env | default dict)) -}}
+{{- $serverSettings := dict -}}
+{{- range concat (include "infrahub-helm.infrahub.defaultEnv" (dict "root" . "env" $serverEnv) | fromYamlArray) (include "infrahub-helm.infrahub.env" $serverEnv | fromYamlArray) -}}
+{{- $_ := set $serverSettings .name (.value | default "") -}}
+{{- end -}}
+{{- $shared := "^INFRAHUB_(SIZE|TASK_MANAGER_.+)$" -}}
+{{- if $backgroundServices.runAsSeparateDeployment -}}
+{{- $cache := ternary "URL" "ADDRESS|PORT|USERNAME|PASSWORD|TLS_.+" (not (empty $serverSettings.INFRAHUB_CACHE_URL)) -}}
+{{- $shared = printf "^INFRAHUB_(SIZE|TASK_MANAGER_.+|CACHE_(URL|%s))$" $cache -}}
+{{- end -}}
+{{- $sources := or .Values.global.envFromExistingSecrets $infrahubServer.envFromExistingSecret $infrahubServer.envFromExistingSecrets $server.extraEnvVarsCM $server.extraEnvVarsSecret $backgroundServices.extraEnvVarsCM $backgroundServices.extraEnvVarsSecret -}}
+{{- $direct := list -}}
+{{- range concat ($prefectServer.Values.global.prefect.env | default list) ($server.env | default list) ($backgroundServices.env | default list) -}}
+{{- $direct = append $direct .name -}}
+{{- end -}}
+{{- $different := list -}}
+{{- range $name := concat (keys $serverSettings) (keys $taskManagerSettings) | uniq | sortAlpha -}}
+{{- $serverValue := get $serverSettings $name -}}
+{{- $taskManagerValue := get $taskManagerSettings $name -}}
+{{- $isInSource := and $sources (or (not $serverValue) (not $taskManagerValue)) -}}
+{{- if and (regexMatch $shared $name) (ne $serverValue $taskManagerValue) (not $isInSource) (not (has $name $direct)) -}}
+{{- $different = append $different $name -}}
+{{- end -}}
+{{- end -}}
+{{- join ", " $different -}}
+{{- end }}
+
+{{/*
 Create the name of the service account to use.
 Returns an empty string when no ServiceAccount is created nor named, so that
 the serviceAccountName field can be omitted from pod specs.
