@@ -50,6 +50,11 @@ above it only after the pinned chart is released and the pin is updated.
 - `uv run pytest -v -m <marker> tests/e2e` installs the local charts into a throwaway vcluster and
   tests them. The markers are `infrahub`, `enterprise`, `backup`, `observability` and `mcp`. See
   `tests/README.md` for the tools it needs and for the manual tests.
+- If `vcluster create` reports `Pool overlaps with other one on this address space`, concurrent
+  jobs on the same Docker host may have picked the same subnet. This happens before Helm installs
+  the chart. Check the runner logs and [vCluster #3954](https://github.com/loft-sh/vcluster/pull/3954).
+  Avoid retries that match CLI error text, which can change between versions. Propose any local
+  workaround in a [separate PR](https://github.com/opsmill/infrahub-helm/pull/138#pullrequestreview-6498080640).
 - The Neo4j HA tests of `infrahub-enterprise` run in `.github/workflows/ha-e2e.yml` on a 3-node
   vcluster: `-m "ha and not ha_upgrade"` for placement and writer loss, and `-m ha_upgrade` for
   the rolling Neo4j upgrade, which runs only when `NEO4J_UPGRADE_FROM_CHART` is set. Both use the
