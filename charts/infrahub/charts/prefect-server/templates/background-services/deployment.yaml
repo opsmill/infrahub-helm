@@ -94,14 +94,16 @@ spec:
             {{- if .Values.backgroundServices.runAsSeparateDeployment }}
             {{- include "backgroundServices.envVars" . | nindent 12 }}
             {{- end }}
+            {{- include "infrahub.taskManager.env" (list . .Values.backgroundServices.env) | nindent 12 }}
             {{- if .Values.global.prefect.env }}
             {{- include "common.tplvalues.render" (dict "value" .Values.global.prefect.env "context" $) | nindent 12 }}
             {{- end }}
             {{- if .Values.backgroundServices.env }}
             {{- include "common.tplvalues.render" (dict "value" .Values.backgroundServices.env "context" $) | nindent 12 }}
             {{- end }}
-          {{- if or (.Values.backgroundServices.extraEnvVarsCM) (.Values.backgroundServices.extraEnvVarsSecret) }}
+          {{- if or (include "infrahub.taskManager.envFrom" .) (.Values.backgroundServices.extraEnvVarsCM) (.Values.backgroundServices.extraEnvVarsSecret) }}
           envFrom:
+            {{- include "infrahub.taskManager.envFrom" . | nindent 12 }}
             {{- if .Values.backgroundServices.extraEnvVarsCM }}
             - configMapRef:
                 name: {{ include "common.tplvalues.render" (dict "value" .Values.backgroundServices.extraEnvVarsCM "context" $) }}
