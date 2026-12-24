@@ -68,13 +68,15 @@ The `infrahub` chart installs the task manager, and its [Task manager section](h
 
 ### Background services of the task manager
 
-To run more than one replica of the task manager (`infrahub.prefect-server.server.replicaCount`), set `infrahub.prefect-server.backgroundServices.runAsSeparateDeployment` to `true`. The background services of the task manager, such as its scheduler, then run in their own Deployment. The size presets, for example `values.medium.yaml`, set these two values and `INFRAHUB_SIZE`.
+The background services of the task manager, such as its scheduler, run in their own Deployment, `infrahub-task-manager-background-services`. You can therefore run more than one replica of the task manager (`infrahub.prefect-server.server.replicaCount`). The size presets, for example `values.medium.yaml`, set the numbers of replicas and `INFRAHUB_SIZE`.
 
-The task manager and its background services then exchange messages through the cache server of Infrahub. If you use your own cache server, set its address in `infrahub.global.env`. To use another database or another server for the messages, set the values of `infrahub.prefect-server.backgroundServices.messaging`.
+The task manager and its background services exchange messages through the cache server of Infrahub. If you use your own cache server, set its address in `infrahub.global.env`. To use another database or another server for the messages, set the values of `infrahub.prefect-server.backgroundServices.messaging`.
+
+To run the background services in the task manager instead, set `infrahub.prefect-server.backgroundServices.runAsSeparateDeployment` to `false`, and keep one replica of the task manager.
 
 ## Upgrading from a chart version before 5.0.0
 
-Follow the [steps of the `infrahub` chart](https://github.com/opsmill/infrahub-helm/tree/stable/charts/infrahub#upgrading-from-a-chart-version-before-500), and add the prefix `infrahub.` to each key. Instead of step 6, remove `infrahub.prefect-server.backgroundServices.command` and `infrahub.prefect-server.backgroundServices.args` from your values, because this chart sets them.
+Follow the [steps of the `infrahub` chart](https://github.com/opsmill/infrahub-helm/tree/stable/charts/infrahub#upgrading-from-a-chart-version-before-500), and add the prefix `infrahub.` to each key. Instead of step 6, remove `infrahub.prefect-server.backgroundServices.command` and `infrahub.prefect-server.backgroundServices.args` from your values, because this chart sets them. These services now run in their own Deployment, also without a size preset.
 
 ## OpenShift
 
@@ -146,7 +148,7 @@ Use the overlay only on a cluster that assigns a uid of its own. Plain Kubernete
 | infrahub.prefect-server.backgroundServices.command | list | `["/usr/bin/tini","-g","--"]` | Entrypoint of the background services |
 | infrahub.prefect-server.backgroundServices.extraInitContainers | list | One init container that waits for the task manager API | Init containers of the background services pods. The default one waits until the task manager API answers its health check, because the API server creates the tables of the database when it starts and the background services need these tables. |
 | infrahub.prefect-server.backgroundServices.podLabels | object | `{"infrahub/service":"task-manager-background-svc"}` | Labels of the background services pods. infrahub-backup finds the background services through the `infrahub/service` label. |
-| infrahub.prefect-server.backgroundServices.runAsSeparateDeployment | bool | `false` | Run the background services of the task manager, such as its scheduler, in their own Deployment. When `false`, the task manager API server runs them. When `true`, the chart sets `INFRAHUB_TASK_MANAGER_DISTRIBUTED` to `true` on the pods that load the Infrahub configuration, and the task manager exchanges its messages through the cache server of Infrahub, or through the server that `messaging.redis` names. Set it to `true` to run more than one replica of the task manager API server. |
+| infrahub.prefect-server.backgroundServices.runAsSeparateDeployment | bool | `true` | Run the background services of the task manager, such as its scheduler, in their own Deployment. When `true`, the chart sets `INFRAHUB_TASK_MANAGER_DISTRIBUTED` to `true` on the pods that load the Infrahub configuration, and the task manager exchanges its messages through the cache server of Infrahub, or through the server that `messaging.redis` names. When `false`, the task manager API server runs the background services, keeps its messages in memory and cannot have more than one replica. |
 | infrahub.prefect-server.server.containerSecurityContext.readOnlyRootFilesystem | bool | `false` |  |
 | infrahub.prefect-server.server.containerSecurityContext.runAsUser | int | `1000` |  |
 | infrahub.prefect-server.server.podSecurityContext.fsGroup | int | `1000` |  |

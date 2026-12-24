@@ -49,4 +49,3 @@ infrahub:
       replicaCount: 2
     backgroundServices:
       replicaCount: 2
-      runAsSeparateDeployment: true

@@ -98,8 +98,8 @@ infrahub:
       # `readOnlyRootFilesystem: false`, which is already the Kubernetes default.
       podSecurityContext: null
       containerSecurityContext: null
-    # Only rendered when backgroundServices.runAsSeparateDeployment is true, as in
-    # the config presets. The prefect-server chart pins 1001 there.
+    # Only rendered when backgroundServices.runAsSeparateDeployment is true, which
+    # is the default. The prefect-server chart pins 1001 there.
     backgroundServices:
       podSecurityContext: null
       containerSecurityContext: null

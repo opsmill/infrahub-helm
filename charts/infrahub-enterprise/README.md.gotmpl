@@ -67,13 +67,15 @@ The `infrahub` chart installs the task manager, and its [Task manager section](h
 
 ### Background services of the task manager
 
-To run more than one replica of the task manager (`infrahub.prefect-server.server.replicaCount`), set `infrahub.prefect-server.backgroundServices.runAsSeparateDeployment` to `true`. The background services of the task manager, such as its scheduler, then run in their own Deployment. The size presets, for example `values.medium.yaml`, set these two values and `INFRAHUB_SIZE`.
+The background services of the task manager, such as its scheduler, run in their own Deployment, `infrahub-task-manager-background-services`. You can therefore run more than one replica of the task manager (`infrahub.prefect-server.server.replicaCount`). The size presets, for example `values.medium.yaml`, set the numbers of replicas and `INFRAHUB_SIZE`.
 
-The task manager and its background services then exchange messages through the cache server of Infrahub. If you use your own cache server, set its address in `infrahub.global.env`. To use another database or another server for the messages, set the values of `infrahub.prefect-server.backgroundServices.messaging`.
+The task manager and its background services exchange messages through the cache server of Infrahub. If you use your own cache server, set its address in `infrahub.global.env`. To use another database or another server for the messages, set the values of `infrahub.prefect-server.backgroundServices.messaging`.
+
+To run the background services in the task manager instead, set `infrahub.prefect-server.backgroundServices.runAsSeparateDeployment` to `false`, and keep one replica of the task manager.
 
 ## Upgrading from a chart version before 5.0.0
 
-Follow the [steps of the `infrahub` chart](https://github.com/opsmill/infrahub-helm/tree/stable/charts/infrahub#upgrading-from-a-chart-version-before-500), and add the prefix `infrahub.` to each key. Instead of step 6, remove `infrahub.prefect-server.backgroundServices.command` and `infrahub.prefect-server.backgroundServices.args` from your values, because this chart sets them.
+Follow the [steps of the `infrahub` chart](https://github.com/opsmill/infrahub-helm/tree/stable/charts/infrahub#upgrading-from-a-chart-version-before-500), and add the prefix `infrahub.` to each key. Instead of step 6, remove `infrahub.prefect-server.backgroundServices.command` and `infrahub.prefect-server.backgroundServices.args` from your values, because this chart sets them. These services now run in their own Deployment, also without a size preset.
 
 ## OpenShift
 

@@ -69,8 +69,8 @@ infrahub:
         runAsUser: 1000
         readOnlyRootFilesystem: false
     backgroundServices:
-      # -- Run the background services of the task manager, such as its scheduler, in their own Deployment. When `false`, the task manager API server runs them. When `true`, the chart sets `INFRAHUB_TASK_MANAGER_DISTRIBUTED` to `true` on the pods that load the Infrahub configuration, and the task manager exchanges its messages through the cache server of Infrahub, or through the server that `messaging.redis` names. Set it to `true` to run more than one replica of the task manager API server.
-      runAsSeparateDeployment: false
+      # -- Run the background services of the task manager, such as its scheduler, in their own Deployment. When `true`, the chart sets `INFRAHUB_TASK_MANAGER_DISTRIBUTED` to `true` on the pods that load the Infrahub configuration, and the task manager exchanges its messages through the cache server of Infrahub, or through the server that `messaging.redis` names. When `false`, the task manager API server runs the background services, keeps its messages in memory and cannot have more than one replica.
+      runAsSeparateDeployment: true
       # -- Entrypoint of the background services
       command:
         - /usr/bin/tini
