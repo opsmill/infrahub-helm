@@ -83,9 +83,14 @@ The task manager is the Prefect API server that Infrahub runs its tasks through.
 
 - The task manager runs the image that you set for Infrahub under `global`. If you pull the images from your own registry, also set `prefect-server.global.prefect.image.registry`.
 - The task manager must read the same cache, retention and size settings as the other Infrahub pods. Set them in `global.env`, for example `INFRAHUB_CACHE_ADDRESS` or `INFRAHUB_SIZE`. The installation stops with a message when a setting that the task manager uses has another value on the API server. Keep passwords, or the complete `INFRAHUB_CACHE_URL`, in a Secret, and name it in `global.envFromExistingSecrets`. A Secret cannot set the address or the port of the cache, because the chart sets them.
-- The PostgreSQL database of the task manager has no persistent volume by default, so the task history is lost each time the database pod restarts. Set `prefect-server.postgresql.primary.persistence.enabled` to `true` to keep it.
-- To use your own PostgreSQL server, set `prefect-server.postgresql.enabled` to `false` and describe the server in `prefect-server.secret`.
+- The chart installs a PostgreSQL 18 database for the task manager, under `prefect-server.postgres`. It has no persistent volume by default, so the task history is lost each time the database pod restarts. Set `prefect-server.postgres.persistence.enabled` to `true` to keep it. [Database of the task manager](https://github.com/opsmill/infrahub-helm/blob/stable/docs/task-manager-database.md) describes how to set its passwords, how to use your own PostgreSQL server, and what to do after the content of the database is lost.
 - Run one replica of the task manager. To run more, use the [`infrahub-enterprise` chart](https://github.com/opsmill/infrahub-helm/tree/stable/charts/infrahub-enterprise#background-services-of-the-task-manager), which runs the background services of the task manager in their own Deployment.
+
+## Upgrading from a chart version before 6.0.0
+
+From version 6.0.0, the database of the task manager is PostgreSQL 18 instead of PostgreSQL 14, and its values are under `prefect-server.postgres` instead of `prefect-server.postgresql`. The upgrade stops with a message, and changes nothing in the cluster, while your values hold the `prefect-server.postgresql` key.
+
+`helm upgrade` does not copy the content of the database. Before you upgrade, view [Upgrading from a chart version before 6.0.0](https://github.com/opsmill/infrahub-helm/blob/stable/docs/task-manager-database.md#upgrading-from-a-chart-version-before-600), which lists the new keys and the steps that keep the task history.
 
 ## Upgrading from a chart version before 5.0.0
 
@@ -97,7 +102,7 @@ Before you upgrade:
 4. If you use your own cache server, move its `INFRAHUB_CACHE_*` variables from the `env` of the API server and the task workers to `global.env`, so that the task manager also reads them.
 5. Remove the values under `prefect-server` that repeat the image of Infrahub, start the task manager with `uvicorn --factory`, or name the cache server `<release>-cache-master`.
 6. If you run the background services in their own Deployment, set `prefect-server.backgroundServices.command` to `["/usr/bin/tini", "-g", "--"]` and `prefect-server.backgroundServices.args` to `["infrahub", "tasks", "background-services"]`.
-7. Replace the host name `prefect-server` with `infrahub-task-manager` wherever you use it, for example in your own Ingress. The upgrade replaces the Deployment and the Service of the task manager with new ones of this name, and the task manager is not available until its new pod is ready. The database keeps its name and its volume.
+7. Replace the host name `prefect-server` with `infrahub-task-manager` wherever you use it, for example in your own Ingress. The upgrade replaces the Deployment and the Service of the task manager with new ones of this name, and the task manager is not available until its new pod is ready. The database changes in version 6.0.0: also follow [Upgrading from a chart version before 6.0.0](#upgrading-from-a-chart-version-before-600).
 
 ## Requirements
 
@@ -261,12 +266,16 @@ Before you upgrade:
 | prefect-server.enabled | bool | `true` | Deploy the task manager. Set it to `false` when the task manager runs outside this release, and set `INFRAHUB_WORKFLOW_ADDRESS` and `INFRAHUB_WORKFLOW_PORT` in `global.env`. |
 | prefect-server.fullnameOverride | string | `"infrahub-task-manager"` | Name of the Deployment and the Service of the task manager. For a Service whose name starts with `prefect`, Kubernetes adds environment variables that start with `PREFECT_`, the prefix of the Prefect settings, to the pods. |
 | prefect-server.migrations.enabled | bool | `false` | Create the upstream Job that updates the tables of the task manager database. The task manager API server of Infrahub updates them when it starts, so the Job is not needed. |
-| prefect-server.postgresql.enabled | bool | `true` | Deploy the PostgreSQL database of the task manager. Set it to `false` when the task manager uses another PostgreSQL server, and describe that server in `prefect-server.secret`. |
-| prefect-server.postgresql.image.repository | string | `"bitnamilegacy/postgresql"` | Repository of the PostgreSQL image |
-| prefect-server.postgresql.primary.persistence.enabled | bool | `false` | Store the database on a persistent volume. When `false`, the task history is lost each time the database pod restarts. |
-| prefect-server.postgresql.primary.podLabels.infrahub/service | string | `"task-manager-db"` | infrahub-backup finds the database of the task manager through this label |
+| prefect-server.postgres.enabled | bool | `true` | Deploy the PostgreSQL database of the task manager. Set it to `false` when the task manager uses another PostgreSQL server, and describe that server in `prefect-server.secret`. |
+| prefect-server.postgres.image.imagePullPolicy | string | `"IfNotPresent"` | Image pull policy for PostgreSQL |
+| prefect-server.postgres.initdb.scripts."10-task-manager-user-rights.sh" | string | `"#!/bin/sh\nset -e\nif [ -n \"$CUSTOM_USER\" ]; then\npsql -v ON_ERROR_STOP=1 --username \"$POSTGRES_USER\" --dbname \"$POSTGRES_DB\" -v username=\"$CUSTOM_USER\" <<'EOSQL'\nSELECT format('ALTER ROLE %I CREATEDB', :'username') \\gexec\nEOSQL\nfi\n"` | Script that PostgreSQL runs after it has created the user of `prefect-server.postgres.customUser`, when it starts on an empty data directory. It gives this user the right to create databases, which infrahub-backup needs when it restores the database as this user. infrahub-backup does so when the PostgreSQL container runs with a user ID that has no name, as on OpenShift. |
+| prefect-server.postgres.nameOverride | string | `"task-manager-db"` | Name of the database resources, after the release name: `<release>-task-manager-db` |
+| prefect-server.postgres.persistence.enabled | bool | `false` | Store the database on a persistent volume. When `false`, the task history is lost each time the database pod is deleted. |
+| prefect-server.postgres.podLabels.infrahub/service | string | `"task-manager-db"` | infrahub-backup finds the database of the task manager through this label |
+| prefect-server.postgres.resources | object | `{"requests":{"cpu":"250m","memory":"256Mi"}}` | Resources request and limit to apply for PostgreSQL |
 | prefect-server.server.args | list | `["gunicorn","-k","uvicorn.workers.UvicornWorker","--timeout","300","-b","0.0.0.0:4200","infrahub.prefect_server.app:create_infrahub_prefect()"]` | Arguments of the task manager API server. gunicorn starts one worker process, or the number given in the `WEB_CONCURRENCY` environment variable. The worker updates the tables of the database before it answers gunicorn, so `--timeout` gives it 300 seconds instead of the 30 seconds that gunicorn allows by default. |
 | prefect-server.server.command | list | `["/usr/bin/tini","-g","--"]` | Entrypoint of the task manager API server |
+| prefect-server.server.podAnnotations | object | `{"checksum/database-connection":"{{ include (print .Template.BasePath \"/secret.yaml\") . | sha256sum }}"}` | Annotations of the task manager pods. The checksum restarts the pods when the connection to the database changes. |
 | prefect-server.server.podLabels | object | `{"infrahub/service":"task-manager"}` | Labels of the task manager pods. infrahub-backup finds the task manager through the `infrahub/service` label. |
 | prefect-server.serviceAccount.create | bool | `false` | Create a ServiceAccount for the task manager pods |
 | serviceAccount | object | `{"annotations":{},"create":false,"name":""}` | ServiceAccount configuration for the Infrahub pods |

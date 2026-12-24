@@ -81,6 +81,9 @@ infrahub:
         - infrahub
         - tasks
         - background-services
+      # -- Annotations of the background services pods. The checksum restarts the pods when the connection to the database changes.
+      podAnnotations:
+        checksum/database-connection: '{{ include (print .Template.BasePath "/secret.yaml") . | sha256sum }}'
       # -- Labels of the background services pods. infrahub-backup finds the background services through the `infrahub/service` label.
       podLabels:
         infrahub/service: task-manager-background-svc

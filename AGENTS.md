@@ -54,8 +54,9 @@ that an upgrade can apply the changes again on a new upstream version:
   file outside the copy. Merge a pull request that has such commits with a merge commit or a
   rebase: a squash merges them into one.
 - `make diff-prefect-server` shows all the changes to the recorded upstream version.
-- The copy leaves out the Bitnami charts that it depends on (`common`, `postgresql` and `redis`).
-  Its `Chart.yaml` and `Chart.lock` name their versions. Run
+- The copy leaves out the charts that it depends on: `common` and `redis` of Bitnami, and `postgres`
+  of CloudPirates, which replaces the `postgresql` chart of Bitnami that upstream uses. The
+  `Chart.yaml` and `Chart.lock` of the copy name their versions. Run
   `./scripts/update-chart-dependencies.sh charts/infrahub` to download them with the other
   dependencies of the `infrahub` chart. `helm dependency update charts/infrahub` alone does not:
   `helm template` and `helm lint` then fail with `"common.names.fullname" not defined`, and
@@ -88,6 +89,11 @@ To upgrade the upstream chart:
    because upstream changes these two values in each release:
    - `prefectTag` in `values.yaml`: keep the empty value.
    - `appVersion` in `Chart.yaml`: use the `appVersion` of `charts/infrahub/Chart.yaml`.
+
+   `Chart.lock` conflicts when upstream changes a dependency, because the copy depends on another
+   PostgreSQL chart: keep the `postgres` dependency in `Chart.yaml`, delete `Chart.lock` of the
+   copy, then run `./scripts/update-chart-dependencies.sh charts/infrahub`, which writes it again.
+   Helm cannot read a `Chart.lock` that holds conflict markers.
 4. Run `make diff-prefect-server`, `./scripts/update-chart-dependencies.sh charts/infrahub` and
    `uv run pytest tests/unit`.
 

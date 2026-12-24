@@ -430,6 +430,9 @@ prefect-server:
       - -b
       - 0.0.0.0:4200
       - infrahub.prefect_server.app:create_infrahub_prefect()
+    # -- Annotations of the task manager pods. The checksum restarts the pods when the connection to the database changes.
+    podAnnotations:
+      checksum/database-connection: '{{ include (print .Template.BasePath "/secret.yaml") . | sha256sum }}'
     # -- Labels of the task manager pods. infrahub-backup finds the task manager through the `infrahub/service` label.
     podLabels:
       infrahub/service: task-manager
@@ -439,19 +442,38 @@ prefect-server:
   serviceAccount:
     # -- Create a ServiceAccount for the task manager pods
     create: false
-  postgresql:
+  # The PostgreSQL chart of CloudPirates. All the values of that chart can be set under this key:
+  # https://github.com/CloudPirates-io/helm-charts/tree/main/charts/postgres
+  postgres:
     # -- Deploy the PostgreSQL database of the task manager. Set it to `false` when the task manager uses another PostgreSQL server, and describe that server in `prefect-server.secret`.
     enabled: true
+    # -- Name of the database resources, after the release name: `<release>-task-manager-db`
+    nameOverride: task-manager-db
     image:
-      # -- Repository of the PostgreSQL image
-      repository: bitnamilegacy/postgresql
-    primary:
-      podLabels:
-        # -- infrahub-backup finds the database of the task manager through this label
-        infrahub/service: task-manager-db
-      persistence:
-        # -- Store the database on a persistent volume. When `false`, the task history is lost each time the database pod restarts.
-        enabled: false
+      # -- Image pull policy for PostgreSQL
+      imagePullPolicy: IfNotPresent
+    podLabels:
+      # -- infrahub-backup finds the database of the task manager through this label
+      infrahub/service: task-manager-db
+    initdb:
+      scripts:
+        # -- Script that PostgreSQL runs after it has created the user of `prefect-server.postgres.customUser`, when it starts on an empty data directory. It gives this user the right to create databases, which infrahub-backup needs when it restores the database as this user. infrahub-backup does so when the PostgreSQL container runs with a user ID that has no name, as on OpenShift.
+        10-task-manager-user-rights.sh: |
+          #!/bin/sh
+          set -e
+          if [ -n "$CUSTOM_USER" ]; then
+          psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -v username="$CUSTOM_USER" <<'EOSQL'
+          SELECT format('ALTER ROLE %I CREATEDB', :'username') \gexec
+          EOSQL
+          fi
+    # -- Resources request and limit to apply for PostgreSQL
+    resources:
+      requests:
+        cpu: 250m
+        memory: 256Mi
+    persistence:
+      # -- Store the database on a persistent volume. When `false`, the task history is lost each time the database pod is deleted.
+      enabled: false
 
 # -------------- Emma ---------------
 emma:

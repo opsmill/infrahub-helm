@@ -220,28 +220,32 @@ Prefect does not read the Redis password from a separate setting when a URL is s
 
 #### Using the bundled PostgreSQL chart
 
-By default, Bitnami's PostgreSQL Helm Chart will be deployed. This is **not intended for production use**, and is only
+By default, the PostgreSQL Helm Chart of CloudPirates will be deployed, with PostgreSQL 18. This is **not intended for production use**, and is only
 included to provide a functional proof of concept installation.
 
 In this scenario, you'll need to provide _either one_ of the following fields:
 
-1. `postgresql.auth.password`: a password you want to set for the prefect user (default: `prefect-rocks`)
+1. `postgres.customUser.password`: a password you want to set for the prefect user (default: `prefect-rocks`)
 
-2. `postgresql.auth.existingSecret`: name of an existing secret in your cluster with the following field:
+2. `postgres.customUser.existingSecret`: name of an existing secret in your cluster with the following fields. Also set `secret.create` to `false`, so that the chart does not create a secret with the same name.
 
-    - `connection-string`: fully-quallified connection string in the format of `postgresql+asyncpg://{username}:{password}@{hostname}/{database}`
-        - username = `postgresql.auth.username`
-        - hostname = `<release-name>-postgresql.<release-namespace>:<postgresql.containerPorts.postgresql>`
-        - database = `postgresql.auth.database`
+    - `CUSTOM_USER`: name of the user of the task manager
+    - `CUSTOM_DB`: name of its database
+    - `CUSTOM_PASSWORD`: password of the user
+    - `connection-string`: fully-qualified connection string in the format of `postgresql+asyncpg://{username}:{password}@{hostname}/{database}`
+        - username, password and database = the values of the three other fields
+        - hostname = `<name of the PostgreSQL service>.<release-namespace>:<postgres.service.port>`. The service is named `<release-name>-postgres`, or `<release-name>-<postgres.nameOverride>` when `postgres.nameOverride` is set.
 
-Two secrets are created when not providing an existing secret name:
+Three secrets are created when not providing an existing secret name:
 1. `prefect-server-postgresql-connection`: used by the prefect-server deployment to connect to the postgresql database.
 
-2. `<release-name>-postgresql-0`: defines the `postgresql.auth.username`'s password on the postgresql server to allow successful authentication from the prefect server.
+2. `<name of the PostgreSQL service>-custom-user-credentials`: defines the name, the database and the password of `postgres.customUser` on the postgresql server to allow successful authentication from the prefect server.
+
+3. `<name of the PostgreSQL service>`: defines the password of the `postgres` superuser, `postgres.auth.password`.
 
 #### Using an external instance of PostgreSQL
 
-If you want to disable the bundled PostgreSQL chart and use an external instance, use the `externalDatabase` block. It is only for external databases; for databases managed by this chart, continue to configure the bundled PostgreSQL chart with `postgresql` or the embedded SQLite database with `sqlite`.
+If you want to disable the bundled PostgreSQL chart and use an external instance, use the `externalDatabase` block. It is only for external databases; for databases managed by this chart, continue to configure the bundled PostgreSQL chart with `postgres` or the embedded SQLite database with `sqlite`.
 
 Database connection configuration is applied in this order:
 
@@ -249,10 +253,10 @@ Database connection configuration is applied in this order:
 2. `externalDatabase.connectionString` uses a literal external database connection URL.
 3. `externalDatabase.existingSecret` with `externalDatabase.connectionStringSecretKey` reads a full external database connection URL from an existing Secret.
 4. `externalDatabase` component fields and Secret keys compose an external database connection URL from driver, username, password, host, port, and name.
-5. Existing `secret`/`postgresql` behavior is used when none of the above `externalDatabase` options are set.
+5. Existing `secret`/`postgres` behavior is used when none of the above `externalDatabase` options are set.
 
 ```yaml
-postgresql:
+postgres:
   enabled: false
 
 secret:
@@ -272,7 +276,7 @@ secret:
 If your external database credentials are split across Secret keys and values, use the `externalDatabase` block instead. This is useful for operators that create immutable credential Secrets, such as the Zalando Postgres Operator.
 
 ```yaml
-postgresql:
+postgres:
   enabled: false
 
 externalDatabase:
@@ -301,10 +305,11 @@ When `externalDatabase.connectionString` or `externalDatabase.connectionStringSe
         - name: db-ssl-secret
           mountPath: "/home/prefect/.postgresql"
           readOnly: true
-    postgresql:
+    postgres:
       enabled: false
-      auth:
-        existingSecret: external-db-connection-string
+    secret:
+      create: false
+      name: external-db-connection-string
     ```
 
 2. Create a secret to hold the ca certificate for the database with the key `root.crt`
@@ -366,7 +371,7 @@ SQLite is only recommended for lightweight, single-server deployments.
 To use SQLite for the database, provide the following configuration values:
 
 ```yaml
-postgresql:
+postgres:
   enabled: false
 sqlite:
   enabled: true

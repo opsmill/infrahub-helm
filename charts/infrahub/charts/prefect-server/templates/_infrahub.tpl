@@ -140,3 +140,56 @@ select another database of that server.
 {{- end -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Host of the PostgreSQL database that the `postgres` chart installs.
+*/}}
+{{- define "infrahub.taskManager.database.host" -}}
+{{- printf "%s.%s" (include "postgres.fullname" .Subcharts.postgres) (include "cloudpirates.namespace" .Subcharts.postgres) -}}
+{{- end -}}
+
+{{/*
+Account of the task manager in that database: the user of `postgres.customUser`, or the superuser
+of `postgres.auth` when `postgres.customUser.name` is empty.
+*/}}
+{{- define "infrahub.taskManager.database.username" -}}
+{{- $user := .Values.postgres.customUser | default dict -}}
+{{- $user.name | default (include "postgres.username" .Subcharts.postgres) -}}
+{{- end -}}
+
+{{- define "infrahub.taskManager.database.password" -}}
+{{- $user := .Values.postgres.customUser | default dict -}}
+{{- if $user.name -}}
+{{- $user.password | required ".Values.postgres.customUser.password is required." -}}
+{{- else -}}
+{{- .Values.postgres.auth.password | required ".Values.postgres.auth.password is required." -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "infrahub.taskManager.database.name" -}}
+{{- $user := .Values.postgres.customUser | default dict -}}
+{{- if $user.name -}}
+{{- $user.database | default $user.name -}}
+{{- else -}}
+{{- include "postgres.database" .Subcharts.postgres -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "infrahub.taskManager.database.existingSecret" -}}
+{{- $user := .Values.postgres.customUser | default dict -}}
+{{- if or $user.name $user.existingSecret -}}
+{{- $user.existingSecret -}}
+{{- else -}}
+{{- .Values.postgres.auth.existingSecret -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Stop when the values hold settings of the Bitnami PostgreSQL chart, which this chart no longer
+installs. A database that these settings turn off would otherwise be installed again.
+*/}}
+{{- define "infrahub.taskManager.validateDatabase" -}}
+{{- if .Values.postgresql -}}
+{{- fail "The values hold the key `prefect-server.postgresql` (`infrahub.prefect-server.postgresql` in the infrahub-enterprise chart), which this chart no longer reads: from version 6.0.0 of the infrahub chart, the task manager database is PostgreSQL 18 from the CloudPirates chart, under `prefect-server.postgres`. Move the settings to `prefect-server.postgres`, then remove `prefect-server.postgresql`. The upgrade does not move the data of a persistent database. The README of the infrahub chart lists the new keys and the steps, under \"Upgrading from a chart version before 6.0.0\"." -}}
+{{- end -}}
+{{- end -}}
