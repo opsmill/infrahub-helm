@@ -61,11 +61,11 @@ helm install infrahub path/to/infrahub/chart \
 
 ## Upgrading the Chart
 
-For Infrahub Enterprise 1.13 and later, keep Helm hooks enabled. Before replacing pods or running the migration job, Helm runs `infrahub-enterprise license check` with the target API server settings and again with the task worker settings. Both checks run even when `infrahub.upgrade.enabled` is false. They check Infrahub acceptance without connecting to the database or starting an evaluation.
+For upgrades to Infrahub Enterprise 1.13 or later, check the target configuration **before you run `helm upgrade`, migrate the database or stop any pods**. Helm rejects missing, blank, non-string or conflicting Infrahub values. A typo in a nonempty value or a mounted file can still prevent startup after the migration job runs.
 
-Each check Job inherits the resource requests and limits of its workload from `infrahub.infrahubServer.resources` or `infrahub.infrahubTaskWorker.resources`. If your namespace enforces resource quotas, allow enough capacity for the checks while the current pods are still running.
-
-Create referenced Secrets and ConfigMaps before the upgrade. Use new names for changed settings because pre-upgrade hooks see the objects already in the cluster. If a check fails, inspect the failed Job's logs, verify `infrahub.licenseAgreement` and the `[license]` section of any mounted configuration file, then retry. A file can override the environment. The check does not validate the Neo4j agreement.
+1. Keep the current release running. For each distinct API server and task worker configuration, prepare a temporary container with the target Enterprise image. Use the environment, Secrets, ConfigMaps and mount paths you plan to deploy. Check the file selected by `INFRAHUB_CONFIG` (default `infrahub.toml`). If `agreement` under `[license]` contains a value, it overrides `INFRAHUB_LICENSE_AGREEMENT`.
+2. Run `infrahub-enterprise license check` as the command in each container, even if `infrahub.upgrade.enabled` is false. Helm does not run this command. If the command is unavailable or exits with a nonzero code, correct the image or settings and repeat all checks before proceeding.
+3. Confirm that every check exited with code 0 and that all workloads use the same agreement. The command checks each configuration independently. It does not connect to the database, start an evaluation or check Neo4j acceptance.
 
 To upgrade the chart to a new version, pass the same values as for the install, including the Infrahub and Neo4j license values that you set at install. If you replace a value that OpsMill or Neo4j gave your organization with `eval`, the upgraded installation runs as an evaluation.
 

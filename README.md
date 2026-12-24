@@ -23,3 +23,5 @@ $ helm install my-infrahub oci://registry.opsmill.io/opsmill/chart/infrahub-ente
     --set-string neo4jLicenseAgreement=eval \
     --set-string infrahub.neo4j.neo4j.acceptLicenseAgreement=eval
 ```
+
+Before upgrading to Infrahub Enterprise 1.13 or later, [check the target API server and task worker configurations](charts/infrahub-enterprise/README.md#upgrading-the-chart). Helm validates the chart values but does not run the Infrahub license check.

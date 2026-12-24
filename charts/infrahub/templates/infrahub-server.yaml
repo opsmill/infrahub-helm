@@ -60,7 +60,32 @@ spec:
       {{- end }}
       containers:
         - args: {{- toYaml .Values.infrahubServer.infrahubServer.args | nindent 12 }}
-          {{- include "infrahub-helm.workloadContainer" (dict "root" . "role" "infrahubServer") | nindent 10 }}
+          env:
+            {{- include "infrahub-helm.infrahubServer.defaultEnv" . | nindent 12 }}
+            {{- with include "infrahub-helm.licenseAgreementEnv" (dict "root" . "env" .Values.infrahubServer.infrahubServer.env "envKey" "infrahubServer.infrahubServer.env") | trim }}{{ . | nindent 12 }}{{- end }}
+            {{- include "infrahub-helm.tracingEnv" . | nindent 12 }}
+            {{- range $key, $value := .Values.infrahubServer.infrahubServer.env }}
+            {{- if or $value (not (or (eq $key "INFRAHUB_INITIAL_ADMIN_TOKEN") (eq $key "INFRAHUB_INITIAL_AGENT_TOKEN") (eq $key "INFRAHUB_SECURITY_SECRET_KEY") (eq $key "INFRAHUB_API_TOKEN"))) }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- end }}
+          {{- if and .Values.infrahubServer.infrahubServer.envFromExistingSecret .Values.infrahubServer.infrahubServer.envFromExistingSecrets }}
+            {{- fail "infrahubServer.infrahubServer.envFromExistingSecret and infrahubServer.infrahubServer.envFromExistingSecrets are mutually exclusive. Please use envFromExistingSecrets (envFromExistingSecret is deprecated)." }}
+          {{- end }}
+          {{- if or .Values.infrahubServer.infrahubServer.envFromExistingSecret .Values.infrahubServer.infrahubServer.envFromExistingSecrets }}
+          envFrom:
+            {{- with .Values.infrahubServer.infrahubServer.envFromExistingSecret }}
+            - secretRef:
+                name: {{ . }}
+            {{- end }}
+            {{- range .Values.infrahubServer.infrahubServer.envFromExistingSecrets }}
+            - secretRef:
+                name: {{ . }}
+            {{- end }}
+          {{- end }}
+          image: {{ default .Values.global.imageRegistry .Values.infrahubServer.infrahubServer.imageRegistry }}/{{ .Values.global.infrahubRepository }}:{{ include "infrahub-helm.infrahubImageTag" . }}
+          imagePullPolicy: {{ default .Values.global.imagePullPolicy .Values.infrahubServer.infrahubServer.imagePullPolicy }}
           {{- with .Values.infrahubServer.infrahubServer.startupProbe }}
           startupProbe: {{- toYaml . | nindent 12 }}
           {{- end }}

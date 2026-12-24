@@ -48,9 +48,9 @@ uv run pytest -v tests/e2e/test_license_agreement.py
 These tests use Helm and the local charts with their dependencies downloaded.
 They check empty and unquoted license values, conflicting Infrahub settings
 in any letter case, duplicate environment entries and propagation to the
-server, task worker and upgrade job. They also check that each pre-upgrade
-Job inherits its workload's resource requests and limits, and that Helm
-rejects conflicting Neo4j license overrides only for the bundled database.
+server and task worker. They verify that only the optional migration Job
+receives the agreement on upgrade and that Helm rejects conflicting Neo4j
+license overrides only for the bundled database.
 The `enterprise` marker includes them in the existing Enterprise CI job.
 
 Modules marked `manual` are never collected by CI (which selects chart markers)
