@@ -46,12 +46,6 @@ infrahubTaskWorker:
     imagePullPolicy: IfNotPresent
 
 prefect-server:
-  # TEMPORARY, remove with global.infrahubTag: the Prefect server runs the same
-  # Infrahub image as the task workers.
-  global:
-    prefect:
-      image:
-        prefectTag: develop
   postgresql:
     primary:
       startupProbe:

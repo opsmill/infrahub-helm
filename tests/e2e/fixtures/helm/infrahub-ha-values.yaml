@@ -8,6 +8,10 @@
 # - The message bus runs on Valkey with the redis driver, as this chart has no RabbitMQ.
 # - The settings that infrahub-enterprise-values.yaml and the chart already set are not repeated.
 infrahub:
+  global:
+    env:
+      INFRAHUB_CACHE_URL: redis+sentinel://cache-valkey-sentinel:26379/mymaster?sentinel_username=sentinel&sentinel_password=infrahub-ha-sentinel
+      INFRAHUB_BROKER_URL: redis+sentinel://cache-valkey-sentinel:26379/mymaster?sentinel_username=sentinel&sentinel_password=infrahub-ha-sentinel
   valkey:
     enabled: false
   neo4j:
@@ -22,8 +26,6 @@ infrahub:
       env:
         INFRAHUB_DB_ADDRESS: infrahub-ha-headless.infrahub-ha.svc.cluster.local
         INFRAHUB_DB_PROTOCOL: neo4j
-        INFRAHUB_CACHE_URL: redis+sentinel://cache-valkey-sentinel:26379/mymaster?sentinel_username=sentinel&sentinel_password=infrahub-ha-sentinel
-        INFRAHUB_BROKER_URL: redis+sentinel://cache-valkey-sentinel:26379/mymaster?sentinel_username=sentinel&sentinel_password=infrahub-ha-sentinel
         INFRAHUB_STORAGE_DRIVER: s3
         AWS_ACCESS_KEY_ID: admin
         AWS_SECRET_ACCESS_KEY: password
@@ -45,8 +47,6 @@ infrahub:
       env:
         INFRAHUB_DB_ADDRESS: infrahub-ha-headless.infrahub-ha.svc.cluster.local
         INFRAHUB_DB_PROTOCOL: neo4j
-        INFRAHUB_CACHE_URL: redis+sentinel://cache-valkey-sentinel:26379/mymaster?sentinel_username=sentinel&sentinel_password=infrahub-ha-sentinel
-        INFRAHUB_BROKER_URL: redis+sentinel://cache-valkey-sentinel:26379/mymaster?sentinel_username=sentinel&sentinel_password=infrahub-ha-sentinel
         INFRAHUB_STORAGE_DRIVER: s3
         AWS_ACCESS_KEY_ID: admin
         AWS_SECRET_ACCESS_KEY: password
