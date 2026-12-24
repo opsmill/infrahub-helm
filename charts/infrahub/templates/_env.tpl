@@ -50,89 +50,98 @@ the value that the chart sets.
 {{- end }}
 {{- end }}
 
-{{- define "infrahub-helm.infrahubServer.defaultEnv" -}}
-{{- if not .Values.infrahubServer.infrahubServer.env.KUBERNETES_CLUSTER_DOMAIN }}
+{{/*
+Environment variables that the chart computes for a container that runs the Infrahub image:
+the addresses of the services of the release and the settings of the task manager.
+The API server, the task workers and the upgrade job get this list. A variable that the given map
+sets is left out, so the map replaces it.
+Usage: {{ include "infrahub-helm.infrahub.defaultEnv" (dict "root" $ "env" $env) }}
+*/}}
+{{- define "infrahub-helm.infrahub.defaultEnv" -}}
+{{- $root := .root -}}
+{{- $env := .env -}}
+{{- if not $env.KUBERNETES_CLUSTER_DOMAIN }}
 - name: KUBERNETES_CLUSTER_DOMAIN
-  value: {{ quote .Values.global.kubernetesClusterDomain }}
+  value: {{ quote $root.Values.global.kubernetesClusterDomain }}
 {{- end }}
-{{- if not .Values.infrahubServer.infrahubServer.env.INFRAHUB_ADDRESS }}
+{{- if not $env.INFRAHUB_ADDRESS }}
 - name: INFRAHUB_ADDRESS
-  value: http://{{ include "infrahub-helm.fullname" . }}-infrahub-server:8000
+  value: http://{{ include "infrahub-helm.fullname" $root }}-infrahub-server:8000
 {{- end }}
-{{- if not .Values.infrahubServer.infrahubServer.env.INFRAHUB_INTERNAL_ADDRESS }}
+{{- if not $env.INFRAHUB_INTERNAL_ADDRESS }}
 - name: INFRAHUB_INTERNAL_ADDRESS
-  value: "http://{{ include "infrahub-helm.fullname" . }}-infrahub-server:8000"
+  value: "http://{{ include "infrahub-helm.fullname" $root }}-infrahub-server:8000"
 {{- end }}
-{{- if and (not .Values.infrahubServer.infrahubServer.env.INFRAHUB_DB_ADDRESS) .Values.neo4j.enabled }}
+{{- if and (not $env.INFRAHUB_DB_ADDRESS) $root.Values.neo4j.enabled }}
 - name: INFRAHUB_DB_ADDRESS
-  value: "{{ include "neo4j.fullname" .Subcharts.neo4j }}"
+  value: "{{ include "neo4j.fullname" $root.Subcharts.neo4j }}"
 {{- end }}
-{{- if and (not .Values.infrahubServer.infrahubServer.env.INFRAHUB_DB_PORT) .Values.neo4j.enabled }}
+{{- if and (not $env.INFRAHUB_DB_PORT) $root.Values.neo4j.enabled }}
 - name: INFRAHUB_DB_PORT
-  value: "{{ .Values.neo4j.services.neo4j.ports.bolt.port }}"
+  value: "{{ $root.Values.neo4j.services.neo4j.ports.bolt.port }}"
 {{- end }}
-{{- if not .Values.infrahubServer.infrahubServer.env.INFRAHUB_BROKER_DRIVER }}
+{{- if not $env.INFRAHUB_BROKER_DRIVER }}
 - name: INFRAHUB_BROKER_DRIVER
   value: "redis"
 {{- end }}
-{{- if and (not .Values.infrahubServer.infrahubServer.env.INFRAHUB_BROKER_ADDRESS) .Values.valkey.enabled }}
+{{- if and (not $env.INFRAHUB_BROKER_ADDRESS) $root.Values.valkey.enabled }}
 - name: INFRAHUB_BROKER_ADDRESS
-  value: "{{ include "valkey.fullname" .Subcharts.valkey }}"
+  value: "{{ include "valkey.fullname" $root.Subcharts.valkey }}"
 {{- end }}
-{{- if and (not .Values.infrahubServer.infrahubServer.env.INFRAHUB_BROKER_PORT) .Values.valkey.enabled }}
+{{- if and (not $env.INFRAHUB_BROKER_PORT) $root.Values.valkey.enabled }}
 - name: INFRAHUB_BROKER_PORT
-  value: "{{ .Values.valkey.service.port }}"
+  value: "{{ $root.Values.valkey.service.port }}"
 {{- end }}
-{{- if and (not .Values.infrahubServer.infrahubServer.env.INFRAHUB_CACHE_ADDRESS) .Values.valkey.enabled }}
+{{- if and (not $env.INFRAHUB_CACHE_ADDRESS) $root.Values.valkey.enabled }}
 - name: INFRAHUB_CACHE_ADDRESS
-  value: "{{ include "valkey.fullname" .Subcharts.valkey }}"
+  value: "{{ include "valkey.fullname" $root.Subcharts.valkey }}"
 {{- end }}
-{{- if and (not .Values.infrahubServer.infrahubServer.env.INFRAHUB_CACHE_PORT) .Values.valkey.enabled }}
+{{- if not $env.INFRAHUB_CACHE_PORT }}
 - name: INFRAHUB_CACHE_PORT
-  value: "{{ .Values.valkey.service.port }}"
+  value: "{{ ternary $root.Values.valkey.service.port 6379 $root.Values.valkey.enabled }}"
+{{- end }}
+{{- $prefectServer := index $root.Values "prefect-server" -}}
+{{- if and (not $env.INFRAHUB_WORKFLOW_ADDRESS) $prefectServer.enabled }}
+- name: INFRAHUB_WORKFLOW_ADDRESS
+  value: {{ include "common.names.fullname" (index $root.Subcharts "prefect-server") | quote }}
+{{- end }}
+{{- if and (not $env.INFRAHUB_WORKFLOW_PORT) $prefectServer.enabled }}
+- name: INFRAHUB_WORKFLOW_PORT
+  value: {{ $prefectServer.service.port | quote }}
+{{- end }}
+{{- if and (not $env.INFRAHUB_TASK_MANAGER_DISTRIBUTED) $prefectServer.enabled $prefectServer.backgroundServices.runAsSeparateDeployment }}
+- name: INFRAHUB_TASK_MANAGER_DISTRIBUTED
+  value: "true"
 {{- end }}
 {{- end }}
 
-{{- define "infrahub-helm.infrahubTaskWorker.defaultEnv" -}}
-{{- if not .Values.infrahubTaskWorker.infrahubTaskWorker.env.KUBERNETES_CLUSTER_DOMAIN }}
-- name: KUBERNETES_CLUSTER_DOMAIN
-  value: {{ quote .Values.global.kubernetesClusterDomain }}
+{{/*
+Environment variables of the given map, as a list for a container.
+A token or a secret key that has no value is left out, so that it can come from a Secret.
+Usage: {{ include "infrahub-helm.infrahub.env" $env }}
+*/}}
+{{- define "infrahub-helm.infrahub.env" -}}
+{{- range $key, $value := . }}
+{{- if or $value (not (or (eq $key "INFRAHUB_INITIAL_ADMIN_TOKEN") (eq $key "INFRAHUB_INITIAL_AGENT_TOKEN") (eq $key "INFRAHUB_SECURITY_SECRET_KEY") (eq $key "INFRAHUB_API_TOKEN"))) }}
+- name: {{ $key }}
+  value: {{ $value | quote }}
 {{- end }}
-{{- if not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_ADDRESS }}
-- name: INFRAHUB_ADDRESS
-  value: http://{{ include "infrahub-helm.fullname" . }}-infrahub-server:8000
 {{- end }}
-{{- if not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_INTERNAL_ADDRESS }}
-- name: INFRAHUB_INTERNAL_ADDRESS
-  value: "http://{{ include "infrahub-helm.fullname" . }}-infrahub-server:8000"
 {{- end }}
-{{- if and (not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_DB_ADDRESS) .Values.neo4j.enabled }}
-- name: INFRAHUB_DB_ADDRESS
-  value: "{{ include "neo4j.fullname" .Subcharts.neo4j }}"
+
+{{/*
+The `envFrom` field of a container, for the Secrets named in the given list.
+An empty name is left out, and a Secret named twice appears once.
+When two Secrets hold the same variable, Kubernetes uses the value of the later one.
+Usage: {{ include "infrahub-helm.infrahub.envFrom" (list "first-secret" "second-secret") }}
+*/}}
+{{- define "infrahub-helm.infrahub.envFrom" -}}
+{{- with (compact . | uniq) }}
+envFrom:
+{{- range . }}
+  - secretRef:
+      name: {{ . }}
 {{- end }}
-{{- if and (not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_DB_PORT) .Values.neo4j.enabled }}
-- name: INFRAHUB_DB_PORT
-  value: "{{ .Values.neo4j.services.neo4j.ports.bolt.port }}"
-{{- end }}
-{{- if not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_BROKER_DRIVER }}
-- name: INFRAHUB_BROKER_DRIVER
-  value: "redis"
-{{- end }}
-{{- if and (not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_BROKER_ADDRESS) .Values.valkey.enabled }}
-- name: INFRAHUB_BROKER_ADDRESS
-  value: "{{ include "valkey.fullname" .Subcharts.valkey }}"
-{{- end }}
-{{- if and (not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_BROKER_PORT) .Values.valkey.enabled }}
-- name: INFRAHUB_BROKER_PORT
-  value: "{{ .Values.valkey.service.port }}"
-{{- end }}
-{{- if and (not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_CACHE_ADDRESS) .Values.valkey.enabled }}
-- name: INFRAHUB_CACHE_ADDRESS
-  value: "{{ include "valkey.fullname" .Subcharts.valkey }}"
-{{- end }}
-{{- if and (not .Values.infrahubTaskWorker.infrahubTaskWorker.env.INFRAHUB_CACHE_PORT) .Values.valkey.enabled }}
-- name: INFRAHUB_CACHE_PORT
-  value: "{{ .Values.valkey.service.port }}"
 {{- end }}
 {{- end }}
 

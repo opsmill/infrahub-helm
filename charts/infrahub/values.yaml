@@ -20,6 +20,10 @@ global:
   commonAnnotations: {}
   # -- Labels to use for all configured pods
   podLabels: {}
+  # -- Environment variables for the pods that load the Infrahub configuration: the API server, the task workers, the task manager, its background services and the upgrade job. Set here the settings that all of them need, such as `INFRAHUB_CACHE_ADDRESS`, `INFRAHUB_CACHE_URL` or `INFRAHUB_SIZE`, so that every pod reads the same value. The same variable in the `env` of one component takes precedence over the value set here.
+  env: {}
+  # -- Names of existing Secrets whose keys become environment variables of the API server, the task workers, the task manager, its background services and the upgrade job. A Secret cannot replace a variable that the chart sets, such as `INFRAHUB_CACHE_ADDRESS` and `INFRAHUB_CACHE_PORT`: set these in `global.env`. When a Secret listed for one component holds the same variable, that Secret takes precedence. For the task manager, that Secret is `prefect-server.server.extraEnvVarsSecret`, and for its background services it is `prefect-server.backgroundServices.extraEnvVarsSecret`.
+  envFromExistingSecrets: []
   # -- Send traces to an OTLP collector. When enabled, INFRAHUB_TRACE_* env
   # vars are injected into the server and task-worker Deployments. Implied
   # true when the bundled Tempo collector is deployed (i.e. both
@@ -76,7 +80,7 @@ valkey:
   # -- Store the Valkey data on a persistent volume, of the size `valkey.persistence.size`. Without it, the cache and the messages that wait in it are lost when the pod is replaced.
   persistence:
     enabled: false
-  # -- Port of the Valkey Service. The chart sets `INFRAHUB_BROKER_PORT` to it, and `INFRAHUB_CACHE_PORT` when the `env` of the pod does not set it.
+  # -- Port of the Valkey Service. The chart sets `INFRAHUB_BROKER_PORT` and `INFRAHUB_CACHE_PORT` to it. With separate background services for the task manager, another port also has to be in `global.env.INFRAHUB_CACHE_PORT`.
   service:
     port: 6379
 
@@ -167,7 +171,6 @@ infrahubTaskWorker:
       - --with-healthcheck
     # -- Container environment for the task worker
     env:
-      INFRAHUB_CACHE_PORT: 6379
       INFRAHUB_DB_TYPE: neo4j
       INFRAHUB_LOG_LEVEL: DEBUG
       INFRAHUB_PRODUCTION: "false"
@@ -175,10 +178,6 @@ infrahubTaskWorker:
       INFRAHUB_INITIAL_AGENT_TOKEN: 44af444d-3b26-410d-9546-b758657e026c
       INFRAHUB_TIMEOUT: "60"
       INFRAHUB_GIT_REPOSITORIES_DIRECTORY: "/opt/infrahub/git"
-      INFRAHUB_WORKFLOW_ADDRESS: prefect-server
-      INFRAHUB_WORKFLOW_PORT: 4200
-      PREFECT_API_URL: "http://prefect-server:4200/api"
-      PREFECT_WORKER_QUERY_SECONDS: 3
     # -- Image pull policy for the task worker
     imagePullPolicy: Always
     # -- Image registry to use for the task worker
@@ -312,7 +311,6 @@ infrahubServer:
     # -- Container environment for the API server
     env:
       INFRAHUB_ALLOW_ANONYMOUS_ACCESS: "true"
-      INFRAHUB_CACHE_PORT: 6379
       INFRAHUB_DB_TYPE: neo4j
       INFRAHUB_LOG_LEVEL: INFO
       INFRAHUB_PRODUCTION: "false"
@@ -320,9 +318,6 @@ infrahubServer:
       INFRAHUB_INITIAL_AGENT_TOKEN: 44af444d-3b26-410d-9546-b758657e026c
       INFRAHUB_SECURITY_SECRET_KEY: 327f747f-efac-42be-9e73-999f08f86b92
       INFRAHUB_GIT_REPOSITORIES_DIRECTORY: "/opt/infrahub/git"
-      INFRAHUB_WORKFLOW_ADDRESS: prefect-server
-      INFRAHUB_WORKFLOW_PORT: 4200
-      PREFECT_API_URL: "http://prefect-server:4200/api"
     # -- Image pull policy for the API server
     imagePullPolicy: Always
     # -- Image registry to use for the API server
@@ -407,51 +402,55 @@ infrahubDemoData:
     - "infrahubctl schema load models/base --wait 30 && infrahubctl run models/infrastructure_edge.py && infrahubctl menu
       load models/base_menu.yml && infrahubctl repository add demo-edge https://github.com/opsmill/infrahub-demo-edge --read-only"
 
-# ------------- Prefect -------------
+# ----------- Infrahub Task Manager -----------
+# The task manager is the Prefect API server that Infrahub runs its tasks through. `prefect-server`
+# holds the values of charts/infrahub/charts/prefect-server, a copy of the upstream chart with a few
+# changes for Infrahub: https://github.com/PrefectHQ/prefect-helm/tree/main/charts/prefect-server
+# Every value of that chart can be set here under its upstream name. The values below replace the
+# defaults of that chart. The image, the pull settings and the settings of Infrahub need no value
+# here, because the task manager follows the `global` values of this chart.
 prefect-server:
+  # -- Deploy the task manager. Set it to `false` when the task manager runs outside this release, and set `INFRAHUB_WORKFLOW_ADDRESS` and `INFRAHUB_WORKFLOW_PORT` in `global.env`.
   enabled: true
-  global:
-    prefect:
-      image:
-        repository: registry.opsmill.io/opsmill/infrahub
-        prefectTag: 1.12.6
+  # -- Name of the Deployment and the Service of the task manager. For a Service whose name starts with `prefect`, Kubernetes adds environment variables that start with `PREFECT_`, the prefix of the Prefect settings, to the pods.
+  fullnameOverride: infrahub-task-manager
   server:
+    # -- Entrypoint of the task manager API server
     command:
       - /usr/bin/tini
       - -g
       - --
+    # -- Arguments of the task manager API server. gunicorn starts one worker process, or the number given in the `WEB_CONCURRENCY` environment variable. The worker updates the tables of the database before it answers gunicorn, so `--timeout` gives it 300 seconds instead of the 30 seconds that gunicorn allows by default.
     args:
-      - uvicorn
-      - --host
-      - "0.0.0.0"
-      - --port
-      - "4200"
-      - --factory
-      - infrahub.prefect_server.app:create_infrahub_prefect
-    env:
-      - name: PREFECT_UI_SERVE_BASE
-        value: /
-      # The Infrahub image bakes PROMETHEUS_MULTIPROC_DIR to /prom_shared, a
-      # root-owned directory on the root filesystem. The prefect-server pod runs
-      # as a non-root user with a read-only root filesystem (the prefect-helm
-      # defaults), so prometheus_client cannot create its multiprocess metric
-      # files there and the container crash-loops on startup, blocking the task
-      # worker and the Infrahub server that wait for it. Point the multiprocess
-      # dir at the writable /tmp mount prefect-helm already provides.
-      - name: PROMETHEUS_MULTIPROC_DIR
-        value: /tmp
+      - gunicorn
+      - -k
+      - uvicorn.workers.UvicornWorker
+      - --timeout
+      - "300"
+      - -b
+      - 0.0.0.0:4200
+      - infrahub.prefect_server.app:create_infrahub_prefect()
+    # -- Labels of the task manager pods. infrahub-backup finds the task manager through the `infrahub/service` label.
     podLabels:
       infrahub/service: task-manager
+  migrations:
+    # -- Create the upstream Job that updates the tables of the task manager database. The task manager API server of Infrahub updates them when it starts, so the Job is not needed.
+    enabled: false
   serviceAccount:
+    # -- Create a ServiceAccount for the task manager pods
     create: false
   postgresql:
+    # -- Deploy the PostgreSQL database of the task manager. Set it to `false` when the task manager uses another PostgreSQL server, and describe that server in `prefect-server.secret`.
     enabled: true
     image:
+      # -- Repository of the PostgreSQL image
       repository: bitnamilegacy/postgresql
     primary:
       podLabels:
+        # -- infrahub-backup finds the database of the task manager through this label
         infrahub/service: task-manager-db
       persistence:
+        # -- Store the database on a persistent volume. When `false`, the task history is lost each time the database pod restarts.
         enabled: false
 
 # -------------- Emma ---------------
