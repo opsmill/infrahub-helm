@@ -93,6 +93,9 @@ def image_overrides(environ=None) -> tuple[dict, dict]:
                     "infrahubTaskWorker": {
                         "infrahubTaskWorker": {"imageRegistry": registry}
                     },
+                    "prefect-server": {
+                        "global": {"prefect": {"image": {"registry": registry}}}
+                    },
                 }
             },
         )

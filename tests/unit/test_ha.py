@@ -53,22 +53,29 @@ def test_infrahub_image_sets_registry_repository_and_tag():
             "infrahubTaskWorker": {
                 "infrahubTaskWorker": {"imageRegistry": "registry.opsmill.io"}
             },
+            "prefect-server": {
+                "global": {"prefect": {"image": {"registry": "registry.opsmill.io"}}}
+            },
         }
     }
 
 
 def test_infrahub_and_prefect_images_combine():
-    image = "localhost:5000/opsmill/infrahub-enterprise:candidate"
     _, enterprise = image_overrides(
-        {"INFRAHUB_DOCKER_IMAGE": image, "PREFECT_DOCKER_IMAGE": image}
+        {
+            "INFRAHUB_DOCKER_IMAGE": "localhost:5000/opsmill/infrahub-enterprise:candidate",
+            "PREFECT_DOCKER_IMAGE": "registry.example/task-manager:other",
+        }
     )
     infrahub = enterprise["infrahub"]
     assert infrahub["global"]["infrahubTag"] == "candidate"
     assert infrahub["infrahubServer"]["infrahubServer"]["imageRegistry"] == "localhost:5000"
     prefect = infrahub["prefect-server"]["global"]["prefect"]["image"]
+    # The chart uses the repository when it is set, and leaves the registry out.
     assert prefect == {
-        "repository": "localhost:5000/opsmill/infrahub-enterprise",
-        "prefectTag": "candidate",
+        "registry": "localhost:5000",
+        "repository": "registry.example/task-manager",
+        "prefectTag": "other",
     }
 
 
