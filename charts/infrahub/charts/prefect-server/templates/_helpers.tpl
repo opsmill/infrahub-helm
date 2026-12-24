@@ -52,7 +52,9 @@ Redis connection. Priority:
 Prefect ignores the discrete settings when PREFECT_REDIS_MESSAGING_URL is set and
 logs a warning if they are present, so they are only emitted without a URL.
 */ -}}
-{{- if and (not (.Values.backgroundServices.messaging.redis.existingSecret | empty)) (not (.Values.backgroundServices.messaging.redis.existingSecretUrlKey | empty)) }}
+{{- if include "infrahub.taskManager.usesCacheServer" . }}
+{{- include "infrahub.taskManager.cacheServerDatabase" . }}
+{{- else if and (not (.Values.backgroundServices.messaging.redis.existingSecret | empty)) (not (.Values.backgroundServices.messaging.redis.existingSecretUrlKey | empty)) }}
 - name: PREFECT_REDIS_MESSAGING_URL
   valueFrom:
     secretKeyRef:
