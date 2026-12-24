@@ -62,13 +62,14 @@ helm install infrahub path/to/infrahub/chart \
 
 ## Upgrading the Chart
 
-For upgrades to Infrahub Enterprise 1.13 or later, check the target configuration **before you run `helm upgrade`, migrate the database or stop any pods**. Helm rejects missing, blank, non-string or conflicting Infrahub values. A typo in a nonempty value or a mounted file can still prevent startup after the migration job runs.
+For Infrahub Enterprise 1.13 or later, **validate the license agreement before upgrading, migrating the database or stopping any pods**. Helm can miss typos and overrides in mounted files.
 
-1. Keep the current release running. For each distinct API server and task worker configuration, prepare a temporary container with the target Enterprise image. Use the environment, Secrets, ConfigMaps and mount paths you plan to deploy. Check the file selected by `INFRAHUB_CONFIG` (default `infrahub.toml`). If `agreement` under `[license]` contains a value, it overrides `INFRAHUB_LICENSE_AGREEMENT`.
-2. Run `infrahub-enterprise license check` as the command in each container, even if `infrahub.upgrade.enabled` is false. Helm does not run this command. If the command is unavailable or exits with a nonzero code, correct the image or settings and repeat all checks before proceeding.
-3. Confirm that every check exited with code 0 and that all workloads use the same agreement. The command checks each configuration independently. It does not connect to the database, start an evaluation or check Neo4j acceptance.
+1. Run `infrahub-enterprise license check` for each API server and task worker configuration using the target image, environment, Secrets and mounted files, even when `infrahub.upgrade.enabled` is false.
+2. Keep the current release running until all checks pass and all workloads use the same agreement. Correct any errors and retry.
 
-To upgrade the chart to a new version, pass the same values as for the install, including the Infrahub and Neo4j license values that you set at install. If you replace a value that OpsMill or Neo4j gave your organization with `eval`, the upgraded installation runs as an evaluation.
+A nonempty `agreement` under `[license]` in `infrahub.toml` (or the file selected by `INFRAHUB_CONFIG`) overrides `INFRAHUB_LICENSE_AGREEMENT`. The check does not access the database, start an evaluation or validate Neo4j acceptance.
+
+**Preserve your existing Infrahub and Neo4j license values when upgrading.** Replacing a contract value with `"eval"` switches that product to evaluation mode.
 
 ```sh
 helm upgrade infrahub path/to/infrahub/chart \
@@ -160,8 +161,8 @@ Use the overlay only on a cluster that assigns a uid of its own. Plain Kubernete
 | infrahub.infrahubTaskWorker.podSecurityContext.runAsGroup | int | `1000` |  |
 | infrahub.infrahubTaskWorker.podSecurityContext.runAsNonRoot | bool | `true` |  |
 | infrahub.infrahubTaskWorker.podSecurityContext.runAsUser | int | `1000` |  |
-| infrahub.licenseAgreement | string | `""` | Acceptance of the Infrahub license agreement at https://opsmill.com/legal: set it to `"eval"` to evaluate Infrahub Enterprise. An organization with a contract with OpsMill sets the value that OpsMill gave it. Quote the value. Helm refuses to install, upgrade or render the chart while the value is empty. Infrahub checks the value itself: the API servers and task workers do not start with a value that Infrahub does not accept. Set it here even when you pass environment variables through `envFromExistingSecrets`: the chart cannot read a Secret, and the value set here takes precedence over a Secret on the API server, the task workers and the upgrade job. |
-| infrahub.neo4j.neo4j.acceptLicenseAgreement | string | `""` | Accepts the Neo4j Enterprise license terms at https://neo4j.com/terms/licensing/. Set to "eval" to evaluate Neo4j Enterprise, or to "yes" if your organization has a Neo4j Enterprise license. When `infrahub.neo4j.enabled` is true, the Neo4j chart refuses to install, upgrade or render until you set it. Its error message names this value `neo4j.acceptLicenseAgreement`. |
+| infrahub.licenseAgreement | string | `""` | Required. Review https://opsmill.com/legal and set `"eval"` or the quoted value OpsMill provided. A Secret alone cannot supply this value. |
+| infrahub.neo4j.neo4j.acceptLicenseAgreement | string | `""` | For bundled Neo4j, use `"eval"` for evaluation or `"yes"` for a licensed deployment. Set `neo4jLicenseAgreement` to the same value. |
 | infrahub.neo4j.neo4j.edition | string | `"enterprise"` |  |
 | infrahub.prefect-server.backgroundServices.command[0] | string | `"/usr/bin/tini"` |  |
 | infrahub.prefect-server.backgroundServices.command[1] | string | `"-g"` |  |
@@ -182,7 +183,7 @@ Use the overlay only on a cluster that assigns a uid of its own. Plain Kubernete
 | infrahub.prefect-server.server.env[0].value | string | `"/"` |  |
 | infrahub.prefect-server.server.podSecurityContext.fsGroup | int | `1000` |  |
 | infrahub.prefect-server.server.podSecurityContext.runAsUser | int | `1000` |  |
-| neo4jLicenseAgreement | string | `""` | Confirm the Neo4j terms at https://neo4j.com/terms/licensing/ for the bundled database. Set this and `infrahub.neo4j.neo4j.acceptLicenseAgreement` to the same quoted string. Use `"eval"` for evaluation or `"yes"` for a licensed deployment. Omit both with external Neo4j. |
+| neo4jLicenseAgreement | string | `""` | For bundled Neo4j, review https://neo4j.com/terms/licensing/ and match `infrahub.neo4j.neo4j.acceptLicenseAgreement`. Omit both for external Neo4j. |
 
 ----------------------------------------------
 Autogenerated from chart metadata using [helm-docs v1.14.2](https://github.com/norwoodj/helm-docs/releases/v1.14.2)

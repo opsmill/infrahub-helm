@@ -22,21 +22,7 @@
   {{- end }}
 {{- end -}}
 {{- end -}}
-{{/*
-Stops the render while infrahub.licenseAgreement is empty or is not a string.
-A failed render stops `helm upgrade` before any pod is replaced, so the running
-version stays up.
-
-The check does not list the values that Infrahub accepts. Infrahub checks the
-value when the API servers and task workers start, and they do not start with a
-value it does not accept. So a value that a later Infrahub version accepts, such
-as a license key, needs no change to the chart.
-
-The check reads only the chart value. A template cannot read a Secret, so a
-license agreement passed through envFromExistingSecrets does not satisfy it.
-Kubernetes gives `env` precedence over `envFrom`, so the chart value is the one
-the pods receive.
-*/}}
+{{/* Helm checks for a nonblank string. Infrahub decides which values it accepts. */}}
 {{- define "infrahub.validateLicenseAgreement" -}}
 {{- $value := .Values.infrahub.licenseAgreement }}
 {{- $problem := "" }}
@@ -54,11 +40,7 @@ the pods receive.
 {{- end }}
 {{- end -}}
 
-{{/*
-Helm --reuse-values can restore "yes" from the pre-1.13 chart. Only the new
-Enterprise value records a choice independent of that former default.
-The Neo4j chart validates its own accepted values.
-*/}}
+{{/* Require confirmation because --reuse-values can restore the old Neo4j default of "yes". */}}
 {{- define "infrahub.validateNeo4jAgreement" -}}
 {{- if .Values.infrahub.neo4j.enabled }}
   {{- $agreement := .Values.neo4jLicenseAgreement }}

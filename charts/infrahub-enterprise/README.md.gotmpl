@@ -61,13 +61,14 @@ helm install infrahub path/to/infrahub/chart \
 
 ## Upgrading the Chart
 
-For upgrades to Infrahub Enterprise 1.13 or later, check the target configuration **before you run `helm upgrade`, migrate the database or stop any pods**. Helm rejects missing, blank, non-string or conflicting Infrahub values. A typo in a nonempty value or a mounted file can still prevent startup after the migration job runs.
+For Infrahub Enterprise 1.13 or later, **validate the license agreement before upgrading, migrating the database or stopping any pods**. Helm can miss typos and overrides in mounted files.
 
-1. Keep the current release running. For each distinct API server and task worker configuration, prepare a temporary container with the target Enterprise image. Use the environment, Secrets, ConfigMaps and mount paths you plan to deploy. Check the file selected by `INFRAHUB_CONFIG` (default `infrahub.toml`). If `agreement` under `[license]` contains a value, it overrides `INFRAHUB_LICENSE_AGREEMENT`.
-2. Run `infrahub-enterprise license check` as the command in each container, even if `infrahub.upgrade.enabled` is false. Helm does not run this command. If the command is unavailable or exits with a nonzero code, correct the image or settings and repeat all checks before proceeding.
-3. Confirm that every check exited with code 0 and that all workloads use the same agreement. The command checks each configuration independently. It does not connect to the database, start an evaluation or check Neo4j acceptance.
+1. Run `infrahub-enterprise license check` for each API server and task worker configuration using the target image, environment, Secrets and mounted files, even when `infrahub.upgrade.enabled` is false.
+2. Keep the current release running until all checks pass and all workloads use the same agreement. Correct any errors and retry.
 
-To upgrade the chart to a new version, pass the same values as for the install, including the Infrahub and Neo4j license values that you set at install. If you replace a value that OpsMill or Neo4j gave your organization with `eval`, the upgraded installation runs as an evaluation.
+A nonempty `agreement` under `[license]` in `infrahub.toml` (or the file selected by `INFRAHUB_CONFIG`) overrides `INFRAHUB_LICENSE_AGREEMENT`. The check does not access the database, start an evaluation or validate Neo4j acceptance.
+
+**Preserve your existing Infrahub and Neo4j license values when upgrading.** Replacing a contract value with `"eval"` switches that product to evaluation mode.
 
 ```sh
 helm upgrade infrahub path/to/infrahub/chart \
