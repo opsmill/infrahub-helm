@@ -9,7 +9,6 @@ reflects the working-tree changes.
 import asyncio
 import json
 import os
-import shutil
 import subprocess
 import time
 from contextlib import asynccontextmanager
@@ -25,6 +24,7 @@ from kr8s.asyncio.objects import Pod as AsyncPod
 from kr8s.asyncio.objects import Service as AsyncService
 
 from tests.conftest import CHARTS_DIR, REPO_ROOT
+from tests.helpers.charts import copy_chart, update_dependencies
 from tests.helpers.ha import (
     MEMBERS,
     chart_metadata,
@@ -212,11 +212,7 @@ def _stage_chart(name: str, staging: Path) -> Path:
     if dest.exists():
         return dest
 
-    shutil.copytree(
-        CHARTS_DIR / name,
-        dest,
-        ignore=shutil.ignore_patterns("charts", "Chart.lock", "*.tgz"),
-    )
+    copy_chart(CHARTS_DIR / name, dest)
 
     chart_yaml = dest / "Chart.yaml"
     data = yaml.safe_load(chart_yaml.read_text())
@@ -231,7 +227,7 @@ def _stage_chart(name: str, staging: Path) -> Path:
     if changed:
         chart_yaml.write_text(yaml.safe_dump(data, sort_keys=False))
 
-    subprocess.run(["helm", "dependency", "update", str(dest)], check=True)
+    update_dependencies(dest)
     return dest
 
 
@@ -1068,6 +1064,7 @@ async def infrahub_custom_ca_k8s(
         "global.infrahubTag": tag,
         "infrahubServer.infrahubServer.imageRegistry": registry,
         "infrahubTaskWorker.infrahubTaskWorker.imageRegistry": registry,
+        "prefect-server.global.prefect.image.registry": registry,
     }
     helm_install(
         release="infrahub",

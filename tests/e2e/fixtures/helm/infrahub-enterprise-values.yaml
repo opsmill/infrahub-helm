@@ -4,10 +4,14 @@
 infrahub:
   global:
     imagePullPolicy: IfNotPresent
-    # TEMPORARY, remove before this branch merges. Infrahub 1.12.6, the chart
-    # appVersion, does not start with INFRAHUB_BROKER_DRIVER=redis. The develop
-    # image contains the Redis message bus driver (opsmill/infrahub#10133).
-    infrahubTag: develop
+    # TEMPORARY, remove before this branch merges. The task manager of this chart
+    # needs the settings of opsmill/infrahub#12168. This is the development image
+    # of commit e9508bc6e of opsmill/infrahub-private#577.
+    infrahubTag: dev-e9508bc
+    # TEMPORARY, remove when opsmill/infrahub-helm#138 adds a value for it. This
+    # image starts only when the license agreement is accepted.
+    env:
+      INFRAHUB_LICENSE_AGREEMENT: eval
 
   infrahub-backup:
     enabled: false
@@ -47,12 +51,6 @@ infrahub:
       imagePullPolicy: IfNotPresent
 
   prefect-server:
-    # TEMPORARY, remove with global.infrahubTag: the Prefect server runs the
-    # same Infrahub Enterprise image as the task workers.
-    global:
-      prefect:
-        image:
-          prefectTag: develop
     postgresql:
       primary:
         startupProbe:

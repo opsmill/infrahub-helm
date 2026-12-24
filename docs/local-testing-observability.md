@@ -41,7 +41,7 @@ kubectl create namespace infrahub
 From the repository root:
 
 ```sh
-helm dependency update charts/infrahub
+./scripts/update-chart-dependencies.sh charts/infrahub
 helm install infrahub charts/infrahub \
     --namespace infrahub \
     --wait --timeout 15m
@@ -60,9 +60,9 @@ You should see (eventually) all of these pods `Running` and `1/1` ready:
 - `infrahub-database-0` (Neo4j, headless StatefulSet)
 - `infrahub-cache-*`, from the Deployment `infrahub-cache` (Valkey, which Infrahub also uses for its message bus)
 - `infrahub-postgresql-0` (used by Prefect)
-- `prefect-server-*` (note: no `infrahub-` prefix — the Prefect subchart
-  uses a fixed Service name `prefect-server`, which the observability chart
-  scrapes by that exact name)
+- `infrahub-task-manager-*` (the Prefect API server. Its Service has the fixed
+  name `infrahub-task-manager`, without the release name, and the observability
+  chart scrapes it by that name)
 
 ## 3. Install the infrahub-observability chart
 

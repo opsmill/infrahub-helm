@@ -78,7 +78,13 @@ jobs:
 
       - name: Update Helm dependencies
         run: |
-          helm dependency update ./charts/${{ inputs.chart }}
+          ./scripts/update-chart-dependencies.sh ./charts/${{ inputs.chart }}
+
+      # `helm package` does not report a dependency that is missing from a chart
+      # in charts/. `helm lint` renders the templates, so it stops here.
+      - name: Lint Helm chart
+        run: |
+          helm lint ./charts/${{ inputs.chart }}
 
       - name: Get Chart Version
         id: chart-version

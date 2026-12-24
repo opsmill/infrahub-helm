@@ -13,8 +13,6 @@ The Infrahub configuration is structured as follows:
 
 Using environment variables is also possible and recommended to set or override existing configuration values.
 
-With Infrahub 1.13 or later, set only the retention variables you want to override in `prefect-server.global.prefect.env`. If you run background services in a separate pod, start them with `infrahub tasks background-services` so they use the same settings as the API.
-
 It is possible to use Kubernetes secrets to configure credentials required by Infrahub such as the database credentials.
 The `envFromExistingSecret` parameter is available to pass environment variables from Kubernetes secrets.
 
@@ -29,13 +27,13 @@ Infrahub runs its message bus on the Valkey that the chart installs for the cach
 - `INFRAHUB_BROKER_DRIVER=redis`, also when `valkey.enabled` is false, because Infrahub uses the `rabbitmq` driver by default.
 - `INFRAHUB_BROKER_ADDRESS` and `INFRAHUB_BROKER_PORT`, set to the Service of the bundled Valkey (`<release>-cache` by default) and to `valkey.service.port`, only when `valkey.enabled` is true.
 
-A variable that you set in `infrahubServer.infrahubServer.env`, `infrahubTaskWorker.infrahubTaskWorker.env` or `infrahubDemoData.env` replaces the value that the chart sets. The upgrade job uses the variables of the API server. A variable in a Secret of `envFromExistingSecrets` does not replace it, because Kubernetes gives `env` precedence over `envFrom`.
+A variable that you set in `global.env`, `infrahubServer.infrahubServer.env`, `infrahubTaskWorker.infrahubTaskWorker.env` or `infrahubDemoData.env` replaces the value that the chart sets. The upgrade job uses the variables of the API server, and `global.env` does not reach the demo data job. A variable in a Secret of `envFromExistingSecrets` does not replace it, because Kubernetes gives `env` precedence over `envFrom`.
 
 The `redis` driver is experimental in Infrahub and needs Redis 7.2 or later. The message bus uses database 0 of Valkey, like the cache, and prefixes its keys with `INFRAHUB_BROKER_NAMESPACE` (`infrahub` by default). The bundled Valkey has no persistent volume (`valkey.persistence.enabled: false`), so the messages that wait in Valkey are lost when the Valkey pod is replaced.
 
 ### Your own Redis
 
-When `valkey.enabled` is false, the chart sets no address for the cache or the message bus. Set them in the `env` of the API server and of the task workers, for a Redis 7.2 or later:
+When `valkey.enabled` is false, the chart sets no address for the cache or the message bus. Set them in `global.env`, so that every Infrahub pod reads them, for a Redis 7.2 or later:
 
 - `INFRAHUB_BROKER_URL`, a `redis://`, `rediss://`, `redis+sentinel://` or `rediss+sentinel://` URL, which takes precedence over the address and the port. With a Sentinel URL, Infrahub follows a failover. You can pass this variable from a Secret of `envFromExistingSecrets`, because the chart does not set it.
 - Or `INFRAHUB_BROKER_ADDRESS` and `INFRAHUB_BROKER_PORT` (6379 by default), with `INFRAHUB_BROKER_TLS_ENABLED`, `INFRAHUB_BROKER_TLS_INSECURE` and `INFRAHUB_BROKER_TLS_CA_FILE` for TLS.
@@ -77,6 +75,28 @@ helm delete infrahub
 ## Persistence
 
 The chart offers the ability to configure persistence for the database and other components. Check the `persistence` section of each component in `values.yaml` for more details.
+
+## Task manager
+
+The task manager is the Prefect API server that Infrahub runs its tasks through. The chart installs it from a copy of the `prefect-server` chart of Prefect. Set the values of that chart, which its [README](charts/prefect-server/README.md) lists, under the `prefect-server` key.
+
+- The task manager runs the image that you set for Infrahub under `global`. If you pull the images from your own registry, also set `prefect-server.global.prefect.image.registry`.
+- The task manager must read the same cache, retention and size settings as the other Infrahub pods. Set them in `global.env`, for example `INFRAHUB_CACHE_ADDRESS` or `INFRAHUB_SIZE`. The installation stops with a message when a setting that the task manager uses has another value on the API server. Keep passwords, or the complete `INFRAHUB_CACHE_URL`, in a Secret, and name it in `global.envFromExistingSecrets`. A Secret cannot set the address or the port of the cache, because the chart sets them.
+- The PostgreSQL database of the task manager has no persistent volume by default, so the task history is lost each time the database pod restarts. Set `prefect-server.postgresql.primary.persistence.enabled` to `true` to keep it.
+- To use your own PostgreSQL server, set `prefect-server.postgresql.enabled` to `false` and describe the server in `prefect-server.secret`.
+- Run one replica of the task manager. To run more, use the [`infrahub-enterprise` chart](https://github.com/opsmill/infrahub-helm/tree/stable/charts/infrahub-enterprise#background-services-of-the-task-manager), which runs the background services of the task manager in their own Deployment.
+
+## Upgrading from a chart version before 5.0.0
+
+Before you upgrade:
+
+1. Use an Infrahub 1.13 or later image, in `global.infrahubTag`.
+2. Move the `redis` values to `valkey`, with the keys of the Valkey chart, and remove the `rabbitmq` values.
+3. Replace the `PREFECT_*` variables of your `env` values with Infrahub settings, as [Move task manager settings to the Infrahub configuration](https://docs.infrahub.app/release-notes/deprecation-guides/task-manager-settings) describes. Also remove `INFRAHUB_WORKFLOW_ADDRESS` and `INFRAHUB_WORKFLOW_PORT`, unless the task manager runs outside the release: the chart now sets them.
+4. If you use your own cache server, move its `INFRAHUB_CACHE_*` variables from the `env` of the API server and the task workers to `global.env`, so that the task manager also reads them.
+5. Remove the values under `prefect-server` that repeat the image of Infrahub, start the task manager with `uvicorn --factory`, or name the cache server `<release>-cache-master`.
+6. If you run the background services in their own Deployment, set `prefect-server.backgroundServices.command` to `["/usr/bin/tini", "-g", "--"]` and `prefect-server.backgroundServices.args` to `["infrahub", "tasks", "background-services"]`.
+7. Replace the host name `prefect-server` with `infrahub-task-manager` wherever you use it, for example in your own Ingress. The upgrade replaces the Deployment and the Service of the task manager with new ones of this name, and the task manager is not available until its new pod is ready. The database keeps its name and its volume.
 
 {{ template "chart.maintainersSection" . }}
 

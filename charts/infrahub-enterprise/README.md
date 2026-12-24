@@ -17,14 +17,14 @@ The Infrahub configuration is structured as follows:
 
 Using environment variables is also possible and recommended to set or override existing configuration values.
 
-With Infrahub 1.13 or later, set only the retention variables you want to override in `infrahub.prefect-server.global.prefect.env`. The sizing presets pass them to both the task manager API and its background services.
+With Infrahub 1.13 or later, set only the retention variables you want to override in `infrahub.global.env`. The chart passes them to both the task manager API and its background services.
 
 It is possible to use Kubernetes secrets to configure credentials required by Infrahub such as the database credentials.
 The `envFromExistingSecret` parameter is available to pass environment variables from Kubernetes secrets.
 
 ## Message bus
 
-Infrahub runs its message bus on the Valkey that the `infrahub` chart installs for the cache, with the `redis` driver of the message bus. The chart does not install RabbitMQ. The message bus uses database 0 of Valkey, like the cache. The size presets point Prefect messaging at the same Valkey, on databases 1 and 2. In `infrahub.prefect-server.backgroundServices.messaging.redis.host` and `infrahub.prefect-server.backgroundServices.messaging.docket.url`, replace their example host, `example-infrahub-cache`, with the Valkey Service, `<release>-cache`.
+Infrahub runs its message bus on the Valkey that the `infrahub` chart installs for the cache, with the `redis` driver of the message bus. The chart does not install RabbitMQ. The message bus uses database 0 of Valkey, like the cache. The task manager uses the same Valkey for Prefect messaging, on database 1, and for Docket, on database 2. The chart sets these connections, so the size presets hold no host name to replace.
 
 The [Message bus section of the `infrahub` chart](https://github.com/opsmill/infrahub-helm/tree/stable/charts/infrahub#message-bus) lists the variables that the chart sets, and the variables to set for your own Redis 7.2 or later. In this chart, the values are under the `infrahub` key, for example `infrahub.valkey.enabled` and `infrahub.infrahubServer.infrahubServer.env`.
 
@@ -62,9 +62,23 @@ helm delete infrahub
 
 The chart offers the ability to configure persistence for the database and other components. Check the `persistence` section of each component in `values.yaml` for more details.
 
+## Task manager
+
+The `infrahub` chart installs the task manager, and its [Task manager section](https://github.com/opsmill/infrahub-helm/tree/stable/charts/infrahub#task-manager) describes the values to set. In this chart, they are under `infrahub.prefect-server` and `infrahub.global`.
+
+### Background services of the task manager
+
+To run more than one replica of the task manager (`infrahub.prefect-server.server.replicaCount`), set `infrahub.prefect-server.backgroundServices.runAsSeparateDeployment` to `true`. The background services of the task manager, such as its scheduler, then run in their own Deployment. The size presets, for example `values.medium.yaml`, set these two values and `INFRAHUB_SIZE`.
+
+The task manager and its background services then exchange messages through the cache server of Infrahub. If you use your own cache server, set its address in `infrahub.global.env`. To use another database or another server for the messages, set the values of `infrahub.prefect-server.backgroundServices.messaging`.
+
+## Upgrading from a chart version before 5.0.0
+
+Follow the [steps of the `infrahub` chart](https://github.com/opsmill/infrahub-helm/tree/stable/charts/infrahub#upgrading-from-a-chart-version-before-500), and add the prefix `infrahub.` to each key. Instead of step 6, remove `infrahub.prefect-server.backgroundServices.command` and `infrahub.prefect-server.backgroundServices.args` from your values, because this chart sets them.
+
 ## OpenShift
 
-The chart pins a uid/gid on most pods (1000 for Infrahub, Prefect and Valkey, 7474 for Neo4j, 1001 for the Bitnami PostgreSQL chart). OpenShift's default `restricted-v2` SCC rejects those: it assigns a uid from the range allocated to the namespace instead. `values.openshift.yaml` clears them all. It also moves what the Infrahub image leaves unwritable for an arbitrary uid onto storage the SCC's fsGroup makes writable: `/prom_shared`, `/opt/infrahub/git`, and the home directory, which holds Prefect's `.prefect` directory and the global git configuration the task worker writes at startup. Without a writable git configuration, the task worker cannot apply `git.tls_ca_file` or `git.tls_insecure`, and cloning from an HTTPS remote behind a private CA fails certificate verification. Layer the overlay after a config preset:
+The chart pins a uid/gid on most pods (1000 for Infrahub, its task manager and Valkey, 7474 for Neo4j, 1001 for the background services of the task manager and the Bitnami PostgreSQL chart). OpenShift's default `restricted-v2` SCC rejects those: it assigns a uid from the range allocated to the namespace instead. `values.openshift.yaml` clears them all. It also moves what the Infrahub image leaves unwritable for an arbitrary uid onto storage the SCC's fsGroup makes writable: `/prom_shared`, `/opt/infrahub/git`, and the home directory, which holds Prefect's `.prefect` directory and the global git configuration the task worker writes at startup. Without a writable git configuration, the task worker cannot apply `git.tls_ca_file` or `git.tls_insecure`, and cloning from an HTTPS remote behind a private CA fails certificate verification. Layer the overlay after a config preset:
 
 ```sh
 helm install infrahub-enterprise path/to/infrahub-enterprise/chart \
@@ -100,7 +114,6 @@ Use the overlay only on a cluster that assigns a uid of its own. Plain Kubernete
 | infrahub.infrahubServer.infrahubServer.args[6] | string | `"infrahub.serve.log.GunicornLogger"` |  |
 | infrahub.infrahubServer.infrahubServer.args[7] | string | `"infrahub_enterprise.server:app"` |  |
 | infrahub.infrahubServer.infrahubServer.env.INFRAHUB_ALLOW_ANONYMOUS_ACCESS | string | `"true"` |  |
-| infrahub.infrahubServer.infrahubServer.env.INFRAHUB_CACHE_PORT | int | `6379` |  |
 | infrahub.infrahubServer.infrahubServer.env.INFRAHUB_DB_TYPE | string | `"neo4j"` |  |
 | infrahub.infrahubServer.infrahubServer.env.INFRAHUB_GIT_REPOSITORIES_DIRECTORY | string | `"/opt/infrahub/git"` |  |
 | infrahub.infrahubServer.infrahubServer.env.INFRAHUB_INITIAL_ADMIN_TOKEN | string | `"06438eb2-8019-4776-878c-0941b1f1d1ec"` |  |
@@ -108,10 +121,7 @@ Use the overlay only on a cluster that assigns a uid of its own. Plain Kubernete
 | infrahub.infrahubServer.infrahubServer.env.INFRAHUB_LOG_LEVEL | string | `"INFO"` |  |
 | infrahub.infrahubServer.infrahubServer.env.INFRAHUB_PRODUCTION | string | `"false"` |  |
 | infrahub.infrahubServer.infrahubServer.env.INFRAHUB_SECURITY_SECRET_KEY | string | `"327f747f-efac-42be-9e73-999f08f86b92"` |  |
-| infrahub.infrahubServer.infrahubServer.env.INFRAHUB_WORKFLOW_ADDRESS | string | `"prefect-server"` |  |
 | infrahub.infrahubServer.infrahubServer.env.INFRAHUB_WORKFLOW_DEFAULT_WORKER_TYPE | string | `"infrahubentasync"` |  |
-| infrahub.infrahubServer.infrahubServer.env.INFRAHUB_WORKFLOW_PORT | int | `4200` |  |
-| infrahub.infrahubServer.infrahubServer.env.PREFECT_API_URL | string | `"http://prefect-server:4200/api"` |  |
 | infrahub.infrahubServer.infrahubServer.securityContext.allowPrivilegeEscalation | bool | `false` |  |
 | infrahub.infrahubServer.podSecurityContext.fsGroup | int | `1000` |  |
 | infrahub.infrahubServer.podSecurityContext.runAsGroup | int | `1000` |  |
@@ -132,23 +142,13 @@ Use the overlay only on a cluster that assigns a uid of its own. Plain Kubernete
 | infrahub.infrahubTaskWorker.podSecurityContext.runAsUser | int | `1000` |  |
 | infrahub.neo4j.neo4j.acceptLicenseAgreement | string | `"yes"` |  |
 | infrahub.neo4j.neo4j.edition | string | `"enterprise"` |  |
-| infrahub.prefect-server.backgroundServices.command[0] | string | `"/usr/bin/tini"` |  |
-| infrahub.prefect-server.backgroundServices.command[1] | string | `"-g"` |  |
-| infrahub.prefect-server.backgroundServices.command[2] | string | `"--"` |  |
-| infrahub.prefect-server.backgroundServices.podLabels.infrahub/service | string | `"task-manager-background-svc"` |  |
-| infrahub.prefect-server.backgroundServices.runAsSeparateDeployment | bool | `false` |  |
-| infrahub.prefect-server.global.prefect.image.repository | string | `"registry.opsmill.io/opsmill/infrahub-enterprise"` |  |
-| infrahub.prefect-server.migrations.enabled | bool | `false` |  |
-| infrahub.prefect-server.server.args[0] | string | `"sh"` |  |
-| infrahub.prefect-server.server.args[1] | string | `"-c"` |  |
-| infrahub.prefect-server.server.args[2] | string | `"if [ -n \"$PREFECT_REDIS_MESSAGING_URL\" ]; then export INFRAHUB_CACHE_URL=\"${INFRAHUB_CACHE_URL:-$PREFECT_REDIS_MESSAGING_URL}\"; else export INFRAHUB_CACHE_ADDRESS=\"$PREFECT_REDIS_MESSAGING_HOST\"; fi; exec gunicorn -k uvicorn.workers.UvicornWorker -b 0.0.0.0:4200 'infrahub.prefect_server.app:create_infrahub_prefect()'"` |  |
-| infrahub.prefect-server.server.command[0] | string | `"/usr/bin/tini"` |  |
-| infrahub.prefect-server.server.command[1] | string | `"-g"` |  |
-| infrahub.prefect-server.server.command[2] | string | `"--"` |  |
+| infrahub.prefect-server.backgroundServices.args | list | `["infrahub","tasks","background-services"]` | Arguments of the background services |
+| infrahub.prefect-server.backgroundServices.command | list | `["/usr/bin/tini","-g","--"]` | Entrypoint of the background services |
+| infrahub.prefect-server.backgroundServices.extraInitContainers | list | One init container that waits for the task manager API | Init containers of the background services pods. The default one waits until the task manager API answers its health check, because the API server creates the tables of the database when it starts and the background services need these tables. |
+| infrahub.prefect-server.backgroundServices.podLabels | object | `{"infrahub/service":"task-manager-background-svc"}` | Labels of the background services pods. infrahub-backup finds the background services through the `infrahub/service` label. |
+| infrahub.prefect-server.backgroundServices.runAsSeparateDeployment | bool | `false` | Run the background services of the task manager, such as its scheduler, in their own Deployment. When `false`, the task manager API server runs them. When `true`, the chart sets `INFRAHUB_TASK_MANAGER_DISTRIBUTED` to `true` on the pods that load the Infrahub configuration, and the task manager exchanges its messages through the cache server of Infrahub, or through the server that `messaging.redis` names. Set it to `true` to run more than one replica of the task manager API server. |
 | infrahub.prefect-server.server.containerSecurityContext.readOnlyRootFilesystem | bool | `false` |  |
 | infrahub.prefect-server.server.containerSecurityContext.runAsUser | int | `1000` |  |
-| infrahub.prefect-server.server.env[0].name | string | `"PREFECT_UI_SERVE_BASE"` |  |
-| infrahub.prefect-server.server.env[0].value | string | `"/"` |  |
 | infrahub.prefect-server.server.podSecurityContext.fsGroup | int | `1000` |  |
 | infrahub.prefect-server.server.podSecurityContext.runAsUser | int | `1000` |  |
 

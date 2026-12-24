@@ -9,11 +9,12 @@ request against it.
 Each chart lives in `charts/<name>/`:
 
 - `infrahub`: the community chart. It holds the templates of the Infrahub server, the task workers
-  and the jobs, and installs Neo4j, Valkey (under the `valkey` key) and the Prefect server from
-  upstream charts.
+  and the jobs, and installs Neo4j and Valkey (under the `valkey` key) from upstream charts. It
+  installs the task manager (Prefect server) from `charts/infrahub/charts/prefect-server`, a copy of
+  the upstream `prefect-server` chart that is committed here with a few changes for Infrahub.
 - `infrahub-enterprise`: wraps the `infrahub` chart and sets its values under the `infrahub:` key.
-  Its own templates only check the values and print the install notes. It holds the size presets
-  (`values.small.yaml`, `values.medium*.yaml`, `values.large*.yaml`) and `values.openshift.yaml`.
+  It has no resource templates of its own. It holds the size presets (`values.small.yaml`,
+  `values.medium*.yaml`, `values.large*.yaml`) and `values.openshift.yaml`.
 - `infrahub-backup`, `infrahub-observability`, `infrahub-mcp`: optional charts that the `infrahub`
   chart installs when `<name>.enabled` is set.
 
@@ -40,6 +41,55 @@ above it only after the pinned chart is released and the pin is updated.
   chart too.
 - Commit messages follow Conventional Commits, with the chart as scope, for example
   `fix(infrahub-enterprise): ...`.
+
+### The copy of the `prefect-server` chart
+
+`charts/infrahub/charts/prefect-server` is a copy of the upstream chart, with changes that let the
+task manager use the image and the settings of Infrahub. The git history keeps the two apart, so
+that an upgrade can apply the changes again on a new upstream version:
+
+- One commit holds the files of the upstream package without a change, and the record of their
+  version, commit and package in `charts/infrahub/.upstream-source`.
+- Each change to the copy is a commit of its own, with the scope `prefect-server`, that changes no
+  file outside the copy. Merge a pull request that has such commits with a merge commit or a
+  rebase: a squash merges them into one.
+- `make diff-prefect-server` shows all the changes to the recorded upstream version.
+- The copy leaves out the Bitnami charts that it depends on (`common`, `postgresql` and `redis`).
+  Its `Chart.yaml` and `Chart.lock` name their versions. Run
+  `./scripts/update-chart-dependencies.sh charts/infrahub` to download them with the other
+  dependencies of the `infrahub` chart. `helm dependency update charts/infrahub` alone does not:
+  `helm template` and `helm lint` then fail with `"common.names.fullname" not defined`, and
+  `helm package` creates a package that cannot be installed, without an error.
+
+To change the task manager:
+
+- Set a value under the `prefect-server` key of `charts/infrahub/values.yaml` when the upstream
+  chart has a value for it. Change the copy only when a value is not enough.
+- Keep a change to an upstream file as small as possible. Put the logic in
+  `templates/_infrahub.tpl`, a file that upstream does not have, and call it from the upstream file.
+- The templates of the copy can read `global` of the `infrahub` chart, and include its named
+  templates. They cannot read its other values, so a setting that the task manager shares with the
+  other Infrahub pods belongs in `global.env`. `infrahub-helm.validateValues` stops the installation
+  when the API server has another value for such a setting.
+- Describe a changed default in `values.yaml` and `README.md` of the copy. Update
+  `values.schema.json` when you add a key.
+- `infrahub-enterprise` configures the background services in their own Deployment. `infrahub` does
+  not, and stops with a message when a user turns them on without a command.
+
+To upgrade the upstream chart:
+
+1. Run `make sync-prefect-server VERSION=<version>` on a clean checkout. It replaces the copy,
+   updates `.upstream-source` and the dependency version in `charts/infrahub/Chart.yaml`, and prints
+   the commits that changed the copy since the last upgrade.
+2. Commit the result alone.
+3. Run the `git cherry-pick` commands that the script printed, and resolve the conflicts in the
+   commit where they appear. Leave out a change that upstream now has, and a commit that only sets
+   `appVersion` for a release of Infrahub. The commit that sets the image conflicts each time,
+   because upstream changes these two values in each release:
+   - `prefectTag` in `values.yaml`: keep the empty value.
+   - `appVersion` in `Chart.yaml`: use the `appVersion` of `charts/infrahub/Chart.yaml`.
+4. Run `make diff-prefect-server`, `./scripts/update-chart-dependencies.sh charts/infrahub` and
+   `uv run pytest tests/unit`.
 
 ## Tests
 
@@ -84,6 +134,9 @@ above it only after the pinned chart is released and the pin is updated.
   published chart.
 - Every final Infrahub release publishes the `infrahub` chart from `stable`, and every final
   Infrahub Enterprise release publishes the `infrahub-enterprise` chart from `stable`. Before that,
-  the Infrahub release process sets `appVersion`, the chart `version`, `prefectTag` and the
-  `infrahub` dependency of `infrahub-enterprise` here. So a change to these two charts that is
-  merged to `stable` ships with the next Infrahub release.
+  the Infrahub release process sets `appVersion`, the chart `version` and the `infrahub` dependency
+  of `infrahub-enterprise` here. So a change to these two charts that is merged to `stable` ships
+  with the next Infrahub release.
+- The `appVersion` in `charts/infrahub/charts/prefect-server/Chart.yaml` has to equal the
+  `appVersion` of `infrahub`, because it is the default image tag of the task manager. A unit test
+  compares them.

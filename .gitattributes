@@ -1,0 +1,2 @@
+# Copy of an upstream chart: git changes no line ending in it, so that a new upstream version shows only upstream changes.
+charts/infrahub/charts/prefect-server/** -text linguist-vendored

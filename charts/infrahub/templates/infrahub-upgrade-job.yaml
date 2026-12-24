@@ -1,4 +1,35 @@
 {{- if .Values.upgrade.enabled }}
+{{- $env := mergeOverwrite (dict) (deepCopy (.Values.global.env | default dict)) (deepCopy (.Values.infrahubServer.infrahubServer.env | default dict)) }}
+{{- if and (index .Values "prefect-server").enabled (not $env.INFRAHUB_WORKFLOW_ADDRESS) }}
+{{- $taskManager := index .Subcharts "prefect-server" }}
+{{- $name := printf "%s-infrahub-upgrade" (include "infrahub-helm.fullname" .) }}
+{{- $_ := set $env "INFRAHUB_WORKFLOW_ADDRESS" $name }}
+{{- /* Helm runs a pre-upgrade hook before it creates the Service of the task manager, whose name differs in the chart versions before 5.0.0. */}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: "{{ .Release.Namespace }}"
+  labels:
+    service: infrahub-upgrade
+  {{- include "infrahub-helm.labels" . | nindent 4 }}
+  annotations:
+  {{- include "infrahub-helm.annotations" . | nindent 4 }}
+    "helm.sh/hook": post-install,pre-upgrade
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+    "helm.sh/hook-weight": "-2"
+spec:
+  type: ClusterIP
+  ports:
+    - name: {{ $taskManager.Values.service.portName }}
+      port: {{ $taskManager.Values.service.port }}
+      protocol: TCP
+      targetPort: {{ $taskManager.Values.service.targetPort }}
+  selector:
+    {{- include "common.labels.matchLabels" $taskManager | nindent 4 }}
+    app.kubernetes.io/component: server
+---
+{{- end }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -57,24 +88,9 @@ spec:
           args: {{- toYaml . | nindent 12 }}
           {{- end }}
           env:
-            {{- include "infrahub-helm.infrahubServer.defaultEnv" . | nindent 12 }}
-            {{- range $key, $value := .Values.infrahubServer.infrahubServer.env }}
-            {{- if or $value (not (or (eq $key "INFRAHUB_INITIAL_ADMIN_TOKEN") (eq $key "INFRAHUB_INITIAL_AGENT_TOKEN") (eq $key "INFRAHUB_SECURITY_SECRET_KEY") (eq $key "INFRAHUB_API_TOKEN"))) }}
-            - name: {{ $key }}
-              value: {{ $value | quote }}
-            {{- end }}
-            {{- end }}
-          {{- if or .Values.infrahubServer.infrahubServer.envFromExistingSecret .Values.infrahubServer.infrahubServer.envFromExistingSecrets }}
-          envFrom:
-            {{- with .Values.infrahubServer.infrahubServer.envFromExistingSecret }}
-            - secretRef:
-                name: {{ . }}
-            {{- end }}
-            {{- range .Values.infrahubServer.infrahubServer.envFromExistingSecrets }}
-            - secretRef:
-                name: {{ . }}
-            {{- end }}
-          {{- end }}
+            {{- include "infrahub-helm.infrahub.defaultEnv" (dict "root" . "env" $env) | nindent 12 }}
+            {{- include "infrahub-helm.infrahub.env" $env | nindent 12 }}
+          {{- include "infrahub-helm.infrahub.envFrom" (concat (.Values.global.envFromExistingSecrets | default list) (list .Values.infrahubServer.infrahubServer.envFromExistingSecret) (.Values.infrahubServer.infrahubServer.envFromExistingSecrets | default list)) | nindent 10 }}
           {{- with .Values.infrahubServer.infrahubServer.securityContext }}
           securityContext: {{- toYaml . | nindent 12 }}
           {{- end }}

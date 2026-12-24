@@ -1,0 +1,35 @@
+{{- include "prefect-server.validatePrefectVersion" . }}
+{{- include "prefect-server.validatePrefectServerApiSettings" . }}
+{{- include "prefect-server.validateMessaging" . }}
+{{- include "prefect-server.validateGatewayAPI" . }}
+{{- if .Values.gateway.enabled }}
+Gateway API is enabled. Access Prefect via your Gateway's configured hostname(s):
+{{- $hostnames := include "gateway.hostnames" . | fromYamlArray }}
+{{- if $hostnames }}
+{{- range $hostnames }}
+https://{{ . }}{{ $.Values.httproute.path }}
+{{- end }}
+{{- else }}
+Configure hostnames in httproute.hostnames
+{{- end }}
+
+To check Gateway status:
+$ kubectl get gateway {{ include "gateway.name" . }} -n {{ .Release.Namespace }}
+$ kubectl get httproute {{ include "httproute.name" . }} -n {{ .Release.Namespace }}
+{{- else if .Values.ingress.enabled }}
+http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.host.hostname }}{{ .Values.ingress.host.path }}
+{{- else if contains "NodePort" .Values.service.type }}
+  export NODE_PORT=$(kubectl get --namespace {{ .Release.Namespace }} -o jsonpath="{.spec.ports[0].nodePort}" services {{ include "common.names.fullname" . }})
+  export NODE_IP=$(kubectl get nodes --namespace {{ .Release.Namespace }} -o jsonpath="{.items[0].status.addresses[0].address}")
+  echo http://$NODE_IP:$NODE_PORT
+{{- else if contains "LoadBalancer" .Values.service.type }}
+     NOTE: It may take a few minutes for the LoadBalancer IP to be available.
+           You can watch the status of by running 'kubectl get --namespace {{ .Release.Namespace }} svc -w {{ include "common.names.fullname" . }}'
+  export SERVICE_IP=$(kubectl get svc --namespace {{ .Release.Namespace }} {{ include "common.names.fullname" . }} --template "{{"{{ range (index .status.loadBalancer.ingress 0) }}{{.}}{{ end }}"}}")
+  echo http://$SERVICE_IP:{{ .Values.service.port }}
+{{- else if contains "ClusterIP" .Values.service.type }}
+Run the following command to port-forward the UI to your localhost:
+$ kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ template "common.names.fullname" . }} {{ .Values.service.targetPort }}:{{ .Values.service.port }}
+
+Visit {{ include "server.uiUrl" . }} to use Prefect!
+{{- end }}

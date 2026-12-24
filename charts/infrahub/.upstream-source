@@ -1,0 +1,14 @@
+# Version of the upstream prefect-server chart that charts/prefect-server is a copy of.
+# scripts/sync-prefect-server-chart.sh reads and updates this file.
+repo: PrefectHQ/prefect-helm
+path: charts/prefect-server
+license: Apache-2.0
+index: https://prefecthq.github.io/prefect-helm/index.yaml
+ref: "2026.10.21032730"
+# Commit that the upstream tag `ref` points to.
+commit: 707ff7288467e314770bd93523bb34710f94e982
+# Published package that the files of the copy come from. The copy leaves out its charts/
+# directory, which holds the charts that prefect-server depends on.
+package:
+  url: https://prefecthq.github.io/prefect-helm/charts/prefect-server-2026.10.21032730.tgz
+  sha256: 7f7fd65d49c9167ef6440e3d9e453d2007355b3d32a09c92b57c814fb42952d1

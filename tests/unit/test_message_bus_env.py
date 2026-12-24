@@ -2,8 +2,8 @@
 
 They run `helm template` on a copy of the chart whose only dependency is Valkey, the chart that
 the message bus settings read. They need the `helm` binary and the
-network once, to download this chart. They need no vcluster. Neo4j is turned off because its
-chart is not downloaded.
+network once, to download this chart. They need no vcluster. Neo4j and the Prefect server are turned
+off because their charts are not in the copy.
 """
 
 import shutil
@@ -22,7 +22,12 @@ UPGRADE_JOB = f"{RELEASE}-infrahub-upgrade"
 DEMO_DATA_JOB = f"{RELEASE}-infrahub-demo-data-job"
 WORKLOADS = (SERVER, TASK_WORKER, UPGRADE_JOB, DEMO_DATA_JOB)
 # The upgrade job and the demo data job are off by default.
-BASE_SETS = ("neo4j.enabled=false", "upgrade.enabled=true", "infrahubDemoData.enabled=true")
+BASE_SETS = (
+    "neo4j.enabled=false",
+    "prefect-server.enabled=false",
+    "upgrade.enabled=true",
+    "infrahubDemoData.enabled=true",
+)
 
 pytestmark = pytest.mark.skipif(shutil.which("helm") is None, reason="helm is not installed")
 
@@ -97,6 +102,7 @@ def test_driver_is_set_without_the_bundled_valkey(chart):
 @pytest.mark.parametrize(
     ("env_map", "workloads"),
     [
+        ("global.env", (SERVER, TASK_WORKER, UPGRADE_JOB)),
         ("infrahubServer.infrahubServer.env", (SERVER, UPGRADE_JOB)),
         ("infrahubTaskWorker.infrahubTaskWorker.env", (TASK_WORKER,)),
         ("infrahubDemoData.env", (DEMO_DATA_JOB,)),
