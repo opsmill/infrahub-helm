@@ -227,3 +227,36 @@ OTEL_EXPORTER_OTLP_INSECURE makes the OTel SDK itself honour the setting.
   value: {{ .Values.global.tracing.insecure | quote }}
 {{- end }}
 {{- end }}
+
+{{/* Render the image, environment and Secret references for the API server or task worker. */}}
+{{- define "infrahub-helm.workloadContainer" -}}
+{{- $root := .root -}}
+{{- $container := index $root.Values .role .role -}}
+{{- $path := printf "%s.%s" .role .role -}}
+{{- if and $container.envFromExistingSecret $container.envFromExistingSecrets }}
+  {{- fail (printf "%s.envFromExistingSecret and %s.envFromExistingSecrets are mutually exclusive. Please use envFromExistingSecrets (envFromExistingSecret is deprecated)." $path $path) }}
+{{- end }}
+env:
+  {{- include (printf "infrahub-helm.%s.defaultEnv" .role) $root | nindent 2 }}
+  {{- with include "infrahub-helm.licenseAgreementEnv" (dict "root" $root "env" $container.env "envKey" (printf "%s.env" $path)) | trim }}{{ . | nindent 2 }}{{- end }}
+  {{- include "infrahub-helm.tracingEnv" $root | nindent 2 }}
+  {{- range $key, $value := $container.env }}
+  {{- if or $value (not (has $key (list "INFRAHUB_INITIAL_ADMIN_TOKEN" "INFRAHUB_INITIAL_AGENT_TOKEN" "INFRAHUB_SECURITY_SECRET_KEY" "INFRAHUB_API_TOKEN"))) }}
+  - name: {{ $key }}
+    value: {{ $value | quote }}
+  {{- end }}
+  {{- end }}
+{{- if or $container.envFromExistingSecret $container.envFromExistingSecrets }}
+envFrom:
+  {{- with $container.envFromExistingSecret }}
+  - secretRef:
+      name: {{ . }}
+  {{- end }}
+  {{- range $container.envFromExistingSecrets }}
+  - secretRef:
+      name: {{ . }}
+  {{- end }}
+{{- end }}
+image: {{ default $root.Values.global.imageRegistry $container.imageRegistry }}/{{ $root.Values.global.infrahubRepository }}:{{ include "infrahub-helm.infrahubImageTag" $root }}
+imagePullPolicy: {{ default $root.Values.global.imagePullPolicy $container.imagePullPolicy }}
+{{- end }}
