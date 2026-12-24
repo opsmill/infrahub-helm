@@ -121,6 +121,7 @@ spec:
               value: {{ .Values.server.basicAuth.authString | quote }}
             {{- end }}
             {{- end }}
+            {{- include "infrahub.taskManager.env" (list . .Values.server.env) | nindent 12 }}
             {{- if .Values.global.prefect.env }}
             {{- include "common.tplvalues.render" (dict "value" .Values.global.prefect.env "context" $) | nindent 12 }}
             {{- end }}
@@ -130,8 +131,9 @@ spec:
             {{- if .Values.backgroundServices.runAsSeparateDeployment }}
             {{- include "backgroundServices.envVars" . | nindent 12 }}
             {{- end }}
-          {{- if or (.Values.server.extraEnvVarsCM) (.Values.server.extraEnvVarsSecret) }}
+          {{- if or (include "infrahub.taskManager.envFrom" .) (.Values.server.extraEnvVarsCM) (.Values.server.extraEnvVarsSecret) }}
           envFrom:
+            {{- include "infrahub.taskManager.envFrom" . | nindent 12 }}
             {{- if .Values.server.extraEnvVarsCM }}
             - configMapRef:
                 name: {{ include "common.tplvalues.render" (dict "value" .Values.server.extraEnvVarsCM "context" $) }}
