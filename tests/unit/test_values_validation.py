@@ -39,6 +39,8 @@ def charts(tmp_path_factory) -> dict[str, Path]:
 
 def helm_template(chart: Path, prefix: str, *sets: str) -> subprocess.CompletedProcess:
     args = [arg for item in (*SUBCHARTS_OFF, *sets) for arg in ("--set", f"{prefix}{item}")]
+    if chart.name == "infrahub-enterprise":
+        args.extend(["--set-string", "infrahub.licenseAgreement=eval"])
     return subprocess.run(
         ["helm", "template", "validation-test", str(chart), *args], capture_output=True, text=True, check=False
     )

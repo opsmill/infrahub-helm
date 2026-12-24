@@ -136,6 +136,26 @@ the value that the chart sets.
 {{- end }}
 {{- end }}
 
+{{/* Infrahub ignores case in variable names. Reuse matching entries and reject conflicts. */}}
+{{- define "infrahub-helm.licenseAgreementEnv" -}}
+{{- $name := "INFRAHUB_LICENSE_AGREEMENT" -}}
+{{- $value := .root.Values.licenseAgreement -}}
+{{- $env := .env | default dict -}}
+{{- $found := false -}}
+{{- range $key := keys $env | sortAlpha }}
+{{- if eq (upper $key) $name }}
+{{- $found = true }}
+{{- if and $value (ne (toString (get $env $key)) (toString $value)) }}
+{{- fail (printf "licenseAgreement and %s.%s set different values. Remove %s from %s and set only licenseAgreement." $.envKey $key $key $.envKey) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if and $value (not $found) }}
+- name: {{ $name }}
+  value: {{ $value | toString | quote }}
+{{- end }}
+{{- end }}
+
 {{- define "infrahub-helm.emma.defaultEnv" -}}
 {{- if not .Values.emma.env.INFRAHUB_ADDRESS }}
 - name: INFRAHUB_ADDRESS
@@ -191,4 +211,37 @@ OTEL_EXPORTER_OTLP_INSECURE makes the OTel SDK itself honour the setting.
 - name: OTEL_EXPORTER_OTLP_TRACES_INSECURE
   value: {{ .Values.global.tracing.insecure | quote }}
 {{- end }}
+{{- end }}
+
+{{/* Render the image, environment and Secret references for the API server or task worker. */}}
+{{- define "infrahub-helm.workloadContainer" -}}
+{{- $root := .root -}}
+{{- $container := index $root.Values .role .role -}}
+{{- $path := printf "%s.%s" .role .role -}}
+{{- if and $container.envFromExistingSecret $container.envFromExistingSecrets }}
+  {{- fail (printf "%s.envFromExistingSecret and %s.envFromExistingSecrets are mutually exclusive. Please use envFromExistingSecrets (envFromExistingSecret is deprecated)." $path $path) }}
+{{- end }}
+env:
+  {{- include (printf "infrahub-helm.%s.defaultEnv" .role) $root | nindent 2 }}
+  {{- with include "infrahub-helm.licenseAgreementEnv" (dict "root" $root "env" $container.env "envKey" (printf "%s.env" $path)) | trim }}{{ . | nindent 2 }}{{- end }}
+  {{- include "infrahub-helm.tracingEnv" $root | nindent 2 }}
+  {{- range $key, $value := $container.env }}
+  {{- if or $value (not (has $key (list "INFRAHUB_INITIAL_ADMIN_TOKEN" "INFRAHUB_INITIAL_AGENT_TOKEN" "INFRAHUB_SECURITY_SECRET_KEY" "INFRAHUB_API_TOKEN"))) }}
+  - name: {{ $key }}
+    value: {{ $value | quote }}
+  {{- end }}
+  {{- end }}
+{{- if or $container.envFromExistingSecret $container.envFromExistingSecrets }}
+envFrom:
+  {{- with $container.envFromExistingSecret }}
+  - secretRef:
+      name: {{ . }}
+  {{- end }}
+  {{- range $container.envFromExistingSecrets }}
+  - secretRef:
+      name: {{ . }}
+  {{- end }}
+{{- end }}
+image: {{ default $root.Values.global.imageRegistry $container.imageRegistry }}/{{ $root.Values.global.infrahubRepository }}:{{ include "infrahub-helm.infrahubImageTag" $root }}
+imagePullPolicy: {{ default $root.Values.global.imagePullPolicy $container.imagePullPolicy }}
 {{- end }}

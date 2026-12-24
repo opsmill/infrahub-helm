@@ -22,3 +22,37 @@
   {{- end }}
 {{- end -}}
 {{- end -}}
+{{/* Helm checks for a nonblank string. Infrahub decides which values it accepts. */}}
+{{- define "infrahub.validateLicenseAgreement" -}}
+{{- $value := .Values.infrahub.licenseAgreement }}
+{{- $problem := "" }}
+{{- if kindIs "bool" $value }}
+  {{- $problem = "is a boolean, because YAML reads some unquoted words as true or false. Quote the value" }}
+{{- else if kindIs "invalid" $value }}
+  {{- $problem = "is empty" }}
+{{- else if not (kindIs "string" $value) }}
+  {{- $problem = "is not a string. Quote the value" }}
+{{- else if eq (trim $value) "" }}
+  {{- $problem = "is empty" }}
+{{- end }}
+{{- if $problem }}
+  {{- fail (printf "infrahub.licenseAgreement %s. To accept the Infrahub license agreement at https://opsmill.com/legal, set infrahub.licenseAgreement to \"eval\" to evaluate Infrahub Enterprise. An organization with a contract with OpsMill sets the value that OpsMill gave it." $problem) }}
+{{- end }}
+{{- end -}}
+
+{{/* Require confirmation because --reuse-values can restore the old Neo4j default of "yes". */}}
+{{- define "infrahub.validateNeo4jAgreement" -}}
+{{- if .Values.infrahub.neo4j.enabled }}
+  {{- $agreement := .Values.neo4jLicenseAgreement }}
+  {{- $database := .Values.infrahub.neo4j.neo4j.acceptLicenseAgreement }}
+  {{- if or (not (kindIs "string" $agreement)) (empty $agreement) (not (deepEqual $agreement $database)) }}
+    {{- fail "For bundled Neo4j, review https://neo4j.com/terms/licensing/ and set neo4jLicenseAgreement and infrahub.neo4j.neo4j.acceptLicenseAgreement to the same quoted value. Use \"eval\" to evaluate or \"yes\" if your organization has a Neo4j Enterprise license. An earlier chart may have supplied the database value by default." }}
+  {{- end }}
+  {{- /* The Neo4j chart appends env to the same ConfigMap after the confirmed value. */}}
+  {{- $env := .Values.infrahub.neo4j.env | default dict }}
+  {{- $key := "NEO4J_ACCEPT_LICENSE_AGREEMENT" }}
+  {{- if and (hasKey $env $key) (not (deepEqual (get $env $key) $agreement)) }}
+    {{- fail "neo4jLicenseAgreement and infrahub.neo4j.env.NEO4J_ACCEPT_LICENSE_AGREEMENT set different values. Remove NEO4J_ACCEPT_LICENSE_AGREEMENT from infrahub.neo4j.env." }}
+  {{- end }}
+{{- end }}
+{{- end -}}

@@ -1,13 +1,20 @@
 # Minimal, fast Infrahub Enterprise values for e2e testing inside a vcluster.
 # The enterprise chart wraps the community chart as a dependency named
 # "infrahub", so all community overrides are nested under the `infrahub:` key.
+neo4jLicenseAgreement: &neo4jAgreement "eval"
 infrahub:
+  licenseAgreement: "eval"
+
   global:
     imagePullPolicy: IfNotPresent
     # TEMPORARY, remove before this branch merges. Infrahub 1.12.6, the chart
     # appVersion, does not start with INFRAHUB_BROKER_DRIVER=redis. The develop
     # image contains the Redis message bus driver (opsmill/infrahub#10133).
     infrahubTag: develop
+
+  neo4j:
+    neo4j:
+      acceptLicenseAgreement: *neo4jAgreement
 
   infrahub-backup:
     enabled: false
