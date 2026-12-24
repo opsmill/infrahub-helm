@@ -16,8 +16,6 @@ from kubernetes_asyncio import client as kubeclient
 from kubernetes_asyncio import config as kubeconfig
 from pytest_asyncio import is_async_test
 
-from tests.helpers.vcluster import create_vcluster
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CHARTS_DIR = REPO_ROOT / "charts"
 
@@ -52,11 +50,8 @@ async def vcluster(tmp_path_factory, request) -> AsyncGenerator[dict, None]:
         create_cmd.extend(["--values", str(REPO_ROOT / "tests/fixtures/vcluster-ha.yaml")])
     if vcluster_dir:
         create_cmd.extend(["--config", vcluster_dir])
-    delete_cmd = ["vcluster", "delete", cluster_name, "--driver=docker"]
-    if vcluster_dir:
-        delete_cmd.extend(["--config", vcluster_dir])
     try:
-        create_vcluster(create_cmd, delete_cmd)
+        subprocess.run(create_cmd, check=True)
 
         connect_cmd = ["vcluster", "connect", cluster_name, "--print", "--driver=docker"]
         if vcluster_dir:
@@ -80,6 +75,9 @@ async def vcluster(tmp_path_factory, request) -> AsyncGenerator[dict, None]:
             }
     finally:
         # Teardown happens after all dependent (chart) fixtures have torn down.
+        delete_cmd = ["vcluster", "delete", cluster_name, "--driver=docker"]
+        if vcluster_dir:
+            delete_cmd.extend(["--config", vcluster_dir])
         subprocess.run(delete_cmd, check=False)
 
 
