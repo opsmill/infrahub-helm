@@ -6,9 +6,9 @@
 #
 # The default `restricted-v2` SCC rejects a pod that pins runAsUser, runAsGroup
 # or fsGroup outside the range allocated to the namespace, and assigns a uid
-# from that range itself. The defaults this chart ships (1000 for Infrahub,
-# Prefect and Valkey, 7474 for Neo4j, 1001 for the Bitnami PostgreSQL chart)
-# all fall outside it.
+# from that range itself. The defaults this chart ships (1000 for Infrahub, its
+# task manager and Valkey, 7474 for Neo4j, 1001 for the background services of the
+# task manager and the Bitnami PostgreSQL chart) all fall outside it.
 #
 # Layer this file on top of a config preset, last:
 #
@@ -45,9 +45,10 @@
 #
 # Each is redirected onto an emptyDir, which the SCC's fsGroup makes writable -
 # no more ephemeral than the container filesystem those paths live on today.
-# PROMETHEUS_MULTIPROC_DIR must stay off /tmp: each gunicorn worker deletes the
-# entries of that directory when it starts and fails on a subdirectory, such as
-# the one Infrahub writes an inline CA bundle to.
+# PROMETHEUS_MULTIPROC_DIR of the API server must stay off /tmp: each gunicorn
+# worker of the API server deletes the entries of that directory when it starts
+# and fails on a subdirectory, such as the one Infrahub writes an inline CA bundle
+# to.
 infrahub:
   # The pod security context here is also what the pre-upgrade Job renders.
   infrahubServer:
@@ -88,31 +89,20 @@ infrahub:
     securityContext: null
     containerSecurityContext: null
 
+  # The upstream prefect-server chart mounts an emptyDir on the home directory
+  # and on /tmp, and the infrahub chart sets PROMETHEUS_MULTIPROC_DIR of the task
+  # manager to /tmp, so these pods need no other volume.
   prefect-server:
     server:
       # Clearing the container context also drops
       # `readOnlyRootFilesystem: false`, which is already the Kubernetes default.
       podSecurityContext: null
       containerSecurityContext: null
-      # Prefect runs the same Infrahub image. Its chart already sets HOME to an
-      # emptyDir; /prom_shared still needs one.
-      extraVolumes:
-        - name: prom-shared
-          emptyDir: {}
-      extraVolumeMounts:
-        - name: prom-shared
-          mountPath: /prom_shared
-    # Only rendered when the config presets turn on
-    # backgroundServices.runAsSeparateDeployment; Prefect pins 1001 there.
+    # Only rendered when backgroundServices.runAsSeparateDeployment is true, as in
+    # the config presets. The prefect-server chart pins 1001 there.
     backgroundServices:
       podSecurityContext: null
       containerSecurityContext: null
-      extraVolumes:
-        - name: prom-shared
-          emptyDir: {}
-      extraVolumeMounts:
-        - name: prom-shared
-          mountPath: /prom_shared
     # Bitnami charts gate their security contexts behind an `enabled` flag
     # rather than honouring a null.
     postgresql:
