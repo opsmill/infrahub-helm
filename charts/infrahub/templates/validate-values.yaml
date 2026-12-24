@@ -1,4 +1,6 @@
+{{- /* Renders no resource: it only stops the installation when the values cannot work. */}}
 {{- /* Helm ignores values that no template or subchart reads, so a cache configured under the former key would be replaced by the bundled Valkey without an error. */}}
 {{- if hasKey .Values "redis" }}
 {{- fail "The values of the bundled cache are read under `valkey`, with the keys of the official Valkey chart, and no longer under `redis`. Move your `redis` values (`infrahub.redis` with the infrahub-enterprise chart) to `valkey`: for example, `redis.enabled: false` becomes `valkey.enabled: false`, and `redis.master.persistence` becomes `valkey.persistence`." }}
 {{- end }}
+{{- include "infrahub-helm.validateValues" . }}
