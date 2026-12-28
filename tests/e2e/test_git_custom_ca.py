@@ -63,10 +63,9 @@ def _worker_gitconfig_path(infrahub: dict) -> str:
     """Ask Infrahub which file it treats as git's global configuration.
 
     The worker exports `GIT_CONFIG_GLOBAL` (from `git.global_config_file`,
-    `/opt/infrahub/.gitconfig` by default) before writing any git setting, so its
-    "global" configuration is *not* the `~/.gitconfig` an interactive `kubectl
-    exec` reads — that one still holds only what the image baked in at build
-    time. Reading the wrong file makes every setting the worker wrote look absent.
+    `/home/infrahub/.gitconfig` by default) in its own process only. An interactive
+    `kubectl exec` reads `~/.gitconfig`, which is another file when the setting names
+    another path. Reading the wrong file makes every setting the worker wrote look absent.
     """
     result = _task_worker_exec(
         infrahub,

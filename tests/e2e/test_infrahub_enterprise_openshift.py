@@ -206,7 +206,7 @@ async def test_task_worker_writes_its_git_config(infrahub_enterprise_openshift_k
     That file carries `http.sslCAInfo` and `http.sslVerify` from `git.tls_ca_file`
     and `git.tls_insecure`, so a worker that cannot write it clones HTTPS remotes
     against the system certificates only. The image already ships
-    /opt/infrahub/.gitconfig with the git user in it, so reading a key back
+    /home/infrahub/.gitconfig with the git user in it, so reading a key back
     only counts when the file sits in a directory the worker can write.
     """
     infrahub = infrahub_enterprise_openshift_k8s
