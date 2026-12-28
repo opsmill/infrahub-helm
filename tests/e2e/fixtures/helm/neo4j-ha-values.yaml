@@ -2,7 +2,7 @@
 neo4j:
   name: infrahub-ha
   edition: enterprise
-  acceptLicenseAgreement: "yes"
+  acceptLicenseAgreement: "eval"
   passwordFromSecret: ha-neo4j-auth
   minimumClusterSize: 3
   resources:

@@ -9,7 +9,7 @@ chart changed (see `.github/workflows/ci.yml`):
 | Chart                    | Marker          | What it checks |
 |--------------------------|-----------------|----------------|
 | `infrahub`               | `infrahub`      | Deploys the community chart; a `BuiltinTag` round-trips through the Infrahub SDK. |
-| `infrahub-enterprise`    | `enterprise`    | Same SDK check against the enterprise chart. |
+| `infrahub-enterprise`    | `enterprise`    | Same SDK check against the enterprise chart, plus license validation and environment propagation in rendered manifests. |
 | `infrahub-backup`        | `backup`        | Seeds a tag, runs the backup Job to an S3 bucket served by Garage, deletes the tag, runs the restore Job, asserts the tag is back. The Jobs reach Garage over HTTPS with a certificate issued by a private CA that the test generates, and trust it through `extraEnv`, `extraVolumes` and `extraVolumeMounts`. A restore without these values must fail certificate verification. `test_infrahub_backup_external_neo4j.py` deploys Infrahub with `neo4j.enabled=false`, pointed at a Neo4j Enterprise server in the `neo4j-external` namespace. That server is installed from the Neo4j chart that the `infrahub` chart pins, so it runs the Neo4j version that Infrahub deploys. The backup Job must capture that database with the tools in its own container and create no Job and no Secret. The restore Job, with `externalDatabase.allowRestore`, must bring back the data from before the backup. |
 | `infrahub-observability` | `observability` | Deploys Infrahub + the stack together (tracing → Tempo, Alloy scraping Infrahub), drives API traffic, then asserts via Grafana that Infrahub metrics (Prometheus) and Infrahub traces (Tempo) are queryable. |
 | `infrahub-mcp`           | `mcp`           | Deploys Infrahub with the MCP sub-chart behind a shared ingress and drives it over the streamable-HTTP transport. |
@@ -36,8 +36,22 @@ uv run pytest -v -m observability   tests/e2e
 uv run pytest -v                    tests/e2e   # everything
 ```
 
-Each run creates and tears down its own vcluster. On failure the suite dumps
+Deployment tests create and tear down their own vcluster. On failure the suite dumps
 pod status and recent container logs for every namespace it deployed into.
+
+Run the license rendering tests without Docker, kubectl or a vcluster:
+
+```bash
+uv run pytest -v tests/e2e/test_license_agreement.py
+```
+
+These tests use Helm and the local charts with their dependencies downloaded.
+They check empty and unquoted license values, conflicting Infrahub settings
+in any letter case, duplicate environment entries and propagation to the
+server and task worker. They verify that only the optional migration Job
+receives the agreement on upgrade and that Helm rejects conflicting Neo4j
+license overrides only for the bundled database.
+The `enterprise` marker includes them in the existing Enterprise CI job.
 
 Modules marked `manual` are never collected by CI (which selects chart markers)
 and are run on demand by path:

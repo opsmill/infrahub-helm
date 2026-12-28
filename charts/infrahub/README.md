@@ -215,6 +215,7 @@ The chart offers the ability to configure persistence for the database and other
 | infrahubTaskWorker.strategy | object | `{"rollingUpdate":{"maxUnavailable":0},"type":"RollingUpdate"}` | Update strategy of the task worker Deployment. With `maxUnavailable: 0`, Kubernetes removes a running task worker only after a new one is ready, whatever the number of replicas. Helm merges the strategy in your values with this one, so to use `Recreate`, also set `rollingUpdate` to `null`. |
 | infrahubTaskWorker.tolerations | list | `[]` | Tolerations for the task worker pods |
 | infrahubTaskWorker.topologySpreadConstraints | list | `[]` | Topology spread constraints for the task worker pods |
+| licenseAgreement | string | `""` | Leave empty for Community. For Enterprise, review https://opsmill.com/legal and use `"eval"` or the quoted value OpsMill provided. Sets `INFRAHUB_LICENSE_AGREEMENT` on the API server, task workers and optional upgrade job. |
 | neo4j.config."dbms.security.auth_minimum_password_length" | string | `"4"` |  |
 | neo4j.config."dbms.security.procedures.unrestricted" | string | `"apoc.*"` |  |
 | neo4j.enabled | bool | `true` |  |

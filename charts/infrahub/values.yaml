@@ -43,6 +43,11 @@ global:
     # -- Skip TLS verification when talking to the collector.
     insecure: true
 
+# -- Leave empty for Community. For Enterprise, review https://opsmill.com/legal and use `"eval"`
+# or the quoted value OpsMill provided. Sets `INFRAHUB_LICENSE_AGREEMENT` on the API server, task
+# workers and optional upgrade job.
+licenseAgreement: ""
+
 # -- ServiceAccount configuration for the Infrahub pods
 serviceAccount:
   # -- Create a ServiceAccount for the Infrahub pods

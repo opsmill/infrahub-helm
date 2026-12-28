@@ -2,12 +2,18 @@
 # The enterprise chart wraps the community chart as a dependency named
 # "infrahub", so all community overrides are nested under the `infrahub:` key.
 infrahub:
+  licenseAgreement: "eval"
+
   global:
     imagePullPolicy: IfNotPresent
     # TEMPORARY, remove before this branch merges. Infrahub 1.12.6, the chart
     # appVersion, does not start with INFRAHUB_BROKER_DRIVER=redis. The develop
     # image contains the Redis message bus driver (opsmill/infrahub#10133).
     infrahubTag: develop
+
+  neo4j:
+    neo4j:
+      acceptLicenseAgreement: "eval"
 
   infrahub-backup:
     enabled: false
