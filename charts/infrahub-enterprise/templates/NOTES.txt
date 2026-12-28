@@ -1,3 +1,2 @@
 {{- include "infrahub.validateLicenseAgreement" . }}
 {{- include "infrahub.validateNeo4jAgreement" . }}
-{{- include "infrahub.validateConfigPreset" . }}
