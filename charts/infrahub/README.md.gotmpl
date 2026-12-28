@@ -90,7 +90,7 @@ The task manager is the Prefect API server that Infrahub runs its tasks through.
 
 Before you upgrade:
 
-1. Use an Infrahub 1.13 or later image, in `global.infrahubTag`.
+1. If your values set `global.infrahubTag`, set it to an Infrahub 1.13 or later version, or remove it to use the version that the chart installs by default.
 2. Move the `redis` values to `valkey`, with the keys of the Valkey chart, and remove the `rabbitmq` values.
 3. Replace the `PREFECT_*` variables of your `env` values with Infrahub settings, as [Move task manager settings to the Infrahub configuration](https://docs.infrahub.app/release-notes/deprecation-guides/task-manager-settings) describes. Also remove `INFRAHUB_WORKFLOW_ADDRESS` and `INFRAHUB_WORKFLOW_PORT`, unless the task manager runs outside the release: the chart now sets them.
 4. If you use your own cache server, move its `INFRAHUB_CACHE_*` variables from the `env` of the API server and the task workers to `global.env`, so that the task manager also reads them.
