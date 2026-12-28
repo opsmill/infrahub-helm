@@ -18,14 +18,12 @@ OTHER_VALUE = "value-from-opsmill"
 def _render_enterprise(
     chart: Path, values: str, neo4j_acceptance: str | None = "eval"
 ) -> subprocess.CompletedProcess[str]:
-    """Render the chart; with neo4j_acceptance None, the chart default stays."""
+    """Pass None to test the Neo4j setting from the values file or chart default."""
     neo4j_args = []
     if neo4j_acceptance is not None:
         neo4j_args = [
             "--set-string",
             f"infrahub.neo4j.neo4j.acceptLicenseAgreement={neo4j_acceptance}",
-            "--set-string",
-            f"neo4jLicenseAgreement={neo4j_acceptance}",
         ]
     return subprocess.run(
         [
@@ -207,10 +205,16 @@ def test_conflicting_license_environment_in_another_case_stops_rendering(
     assert result.stdout == ""
 
 
-def test_empty_neo4j_acceptance_stops_rendering(
-    staged_charts: dict[str, Path],
+@pytest.mark.parametrize(
+    "agreement",
+    [None, "", "  ", True, "invalid"],
+    ids=["omitted", "empty", "blank", "boolean", "unknown"],
+)
+def test_invalid_neo4j_acceptance_stops_rendering(
+    staged_charts: dict[str, Path], agreement: str | bool | None
 ) -> None:
-    values = {"infrahub": {"licenseAgreement": "eval"}}
+    neo4j = {} if agreement is None else {"acceptLicenseAgreement": agreement}
+    values = {"infrahub": {"licenseAgreement": "eval", "neo4j": {"neo4j": neo4j}}}
 
     result = _render_enterprise(
         staged_charts["infrahub-enterprise"],
@@ -221,31 +225,6 @@ def test_empty_neo4j_acceptance_stops_rendering(
     assert result.returncode != 0
     assert "acceptLicenseAgreement" in result.stderr
     assert result.stdout == ""
-
-
-@pytest.mark.parametrize("confirmation", [None, "", "eval", True])
-def test_inherited_neo4j_acceptance_is_insufficient(
-    staged_charts: dict[str, Path], confirmation: str | bool | None
-) -> None:
-    # Helm --reuse-values can carry "yes" forward from a 1.12 chart default.
-    values = {
-        "infrahub": {
-            "licenseAgreement": "eval",
-            "neo4j": {"neo4j": {"acceptLicenseAgreement": "yes"}},
-        }
-    }
-    if confirmation is not None:
-        values["neo4jLicenseAgreement"] = confirmation
-
-    result = _render_enterprise(
-        staged_charts["infrahub-enterprise"],
-        yaml.safe_dump(values),
-        neo4j_acceptance=None,
-    )
-
-    assert result.returncode != 0
-    assert "neo4jLicenseAgreement" in result.stderr
-    assert not result.stdout
 
 
 @pytest.mark.parametrize("env_value", ["yes", "", True])
@@ -265,7 +244,7 @@ def test_conflicting_neo4j_license_environment_stops_rendering(
 
     assert result.returncode != 0
     assert f"infrahub.neo4j.env.{NEO4J_LICENSE_ENV}" in result.stderr
-    assert "neo4jLicenseAgreement" in result.stderr
+    assert "infrahub.neo4j.neo4j.acceptLicenseAgreement" in result.stderr
     assert not result.stdout
 
 

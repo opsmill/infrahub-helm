@@ -1,9 +1,5 @@
 # yamllint disable rule:line-length
 ---
-# -- For bundled Neo4j, review https://neo4j.com/terms/licensing/ and match
-# `infrahub.neo4j.neo4j.acceptLicenseAgreement`. Omit both for external Neo4j.
-neo4jLicenseAgreement: ""
-
 infrahub:
   # -- Required. Review https://opsmill.com/legal and set `"eval"` or the quoted value OpsMill
   # provided. A Secret alone cannot supply this value.
@@ -70,8 +66,8 @@ infrahub:
   neo4j:
     neo4j:
       edition: "enterprise"
-      # -- For bundled Neo4j, use `"eval"` for evaluation or `"yes"` for a licensed deployment. Set
-      # `neo4jLicenseAgreement` to the same value.
+      # -- For bundled Neo4j, review https://neo4j.com/terms/licensing/ and set `"eval"` for
+      # evaluation or `"yes"` for a licensed deployment. Omit for external Neo4j.
       acceptLicenseAgreement: ""
   prefect-server:
     global:
