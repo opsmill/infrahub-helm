@@ -16,6 +16,8 @@ from kubernetes_asyncio import client as kubeclient
 from kubernetes_asyncio import config as kubeconfig
 from pytest_asyncio import is_async_test
 
+from tests.helpers.vcluster import create_vcluster
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CHARTS_DIR = REPO_ROOT / "charts"
 
@@ -51,7 +53,7 @@ async def vcluster(tmp_path_factory, request) -> AsyncGenerator[dict, None]:
     if vcluster_dir:
         create_cmd.extend(["--config", vcluster_dir])
     try:
-        subprocess.run(create_cmd, check=True)
+        create_vcluster(create_cmd, cluster_name)
 
         connect_cmd = ["vcluster", "connect", cluster_name, "--print", "--driver=docker"]
         if vcluster_dir:
