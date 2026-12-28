@@ -31,6 +31,15 @@ runs:
       shell: "bash"
       run: "uv sync"
 
+    # TEMPORARY, remove together with the `develop` tags in tests/e2e/fixtures/helm.
+    # vcluster takes an image from the Docker store of the runner when the store has
+    # the tag, so an older `develop` stays in use until a pull replaces it.
+    - name: "Pull the current develop images of Infrahub"
+      shell: "bash"
+      run: |
+        docker pull --quiet registry.opsmill.io/opsmill/infrahub:develop
+        docker pull --quiet registry.opsmill.io/opsmill/infrahub-enterprise:develop
+
     - name: "Set vcluster config dir (self-hosted runners)"
       shell: "bash"
       run: |
