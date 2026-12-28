@@ -170,10 +170,8 @@ Priority:
     Otherwise, the configured external hostname will be returned
 */}}
 {{- define "server.postgres-hostname" -}}
-{{- if .Values.postgresql.enabled -}}
-{{-   $subchart_overrides := .Values.postgresql -}}
-{{-   $name := include "postgresql.v1.primary.fullname" (dict "Values" $subchart_overrides "Chart" (dict "Name" "postgresql") "Release" .Release) -}}
-{{-   printf "%s.%s" $name .Release.Namespace -}}
+{{- if .Values.postgres.enabled -}}
+{{-   include "infrahub.taskManager.database.host" . -}}
 {{- else -}}
 {{-   .Values.secret.host | required ".Values.secret.host is required." -}}
 {{- end -}}
@@ -186,9 +184,8 @@ Priority:
     Otherwise, the configured port will be returned
 */}}
 {{- define "server.postgres-port" -}}
-{{- if .Values.postgresql.enabled -}}
-{{-   $subchart_overrides := .Values.postgresql -}}
-{{-   include "postgresql.v1.service.port" (dict "Values" $subchart_overrides) -}}
+{{- if .Values.postgres.enabled -}}
+{{-   .Values.postgres.service.port -}}
 {{- else -}}
 {{-   .Values.secret.port | required ".Values.secret.port is required." -}}
 {{- end -}}
@@ -201,9 +198,8 @@ Priority:
     Otherwise, the configured username will be returned
 */}}
 {{- define "server.postgres-username" -}}
-{{- if .Values.postgresql.enabled -}}
-{{-   $subchart_overrides := .Values.postgresql -}}
-{{-   include "postgresql.v1.username" (dict "Values" $subchart_overrides) -}}
+{{- if .Values.postgres.enabled -}}
+{{-   include "infrahub.taskManager.database.username" . -}}
 {{- else -}}
 {{-   .Values.secret.username | required ".Values.secret.username is required." -}}
 {{- end -}}
@@ -216,8 +212,8 @@ Priority:
     Otherwise, the configured password will be returned
 */}}
 {{- define "server.postgres-password" -}}
-{{- if .Values.postgresql.enabled -}}
-{{-   .Values.postgresql.auth.password | required ".Values.postgresql.auth.password is required." -}}
+{{- if .Values.postgres.enabled -}}
+{{-   include "infrahub.taskManager.database.password" . -}}
 {{- else -}}
 {{-   .Values.secret.password | required ".Values.secret.password is required." -}}
 {{- end -}}
@@ -230,8 +226,8 @@ Priority:
     Otherwise, the configured database will be returned
 */}}
 {{- define "server.postgres-database" -}}
-{{- if .Values.postgresql.enabled -}}
-{{-   .Values.postgresql.auth.database | required ".Values.postgresql.auth.database is required." -}}
+{{- if .Values.postgres.enabled -}}
+{{-   include "infrahub.taskManager.database.name" . -}}
 {{- else -}}
 {{-   .Values.secret.database | required ".Values.secret.database is required." -}}
 {{- end -}}
@@ -257,8 +253,9 @@ Priority:
     an existing secret is not set.
 */}}
 {{- define "server.postgres-string-secret-name" -}}
-{{- if .Values.postgresql.auth.existingSecret -}}
-  {{- .Values.postgresql.auth.existingSecret -}}
+{{- $existingSecret := include "infrahub.taskManager.database.existingSecret" . -}}
+{{- if $existingSecret -}}
+  {{- $existingSecret -}}
 {{- else if .Values.secret.name -}}
   {{- .Values.secret.name -}}
 {{- else -}}

@@ -755,9 +755,9 @@ httproute:
     redirectPort: 443
 
 # External database configuration.
-# Use `postgresql` for the bundled PostgreSQL chart or `sqlite` for the embedded SQLite database.
+# Use `postgres` for the bundled PostgreSQL chart or `sqlite` for the embedded SQLite database.
 # Precedence: sqlite.enabled, externalDatabase.connectionString, externalDatabase.connectionStringSecretKey,
-# externalDatabase component fields/secret keys, then legacy secret/postgresql behavior.
+# externalDatabase component fields/secret keys, then legacy secret/postgres behavior.
 externalDatabase:
   # -- name of an existing Secret to read database settings from
   existingSecret: ""
@@ -823,41 +823,39 @@ sqlite:
     storageClassName: ""
 
 # PostgreSQL subchart - default overrides
-postgresql:
-  # -- enable use of bitnami/postgresql subchart
+# The chart of CloudPirates, which runs the official `postgres` image:
+# https://github.com/CloudPirates-io/helm-charts/tree/main/charts/postgres
+postgres:
+  # -- enable use of cloudpirates/postgres subchart
   enabled: true
-  auth:
-    # -- determines whether an admin user is created within postgres
-    enablePostgresUser: false
-    # -- name for a custom database
-    database: server
-    # -- name for a custom user
-    username: prefect
-    ## This is the password for `username` and will be set within the secret `{fullnameOverride}-postgresql` at the key `password`.
-    ## This argument is only relevant when using the Postgres database included in the chart.
-    ## For an external postgres connection, you must create and use `existingSecret` instead.
-    # -- password for the custom user. Ignored if `auth.existingSecret` with key `password` is provided
-    password: prefect-rocks
-
-  ## Initdb configuration
-  # ref: https://github.com/bitnami/containers/tree/main/bitnami/postgresql#specifying-initdb-arguments
-  primary:
-    initdb:
-      # -- specify the PostgreSQL username to execute the initdb scripts
-      user: postgres
-
-    ## persistence enables a PVC that stores the database between deployments. If making changes to the database deployment, this
-    ## PVC will need to be deleted for database changes to take effect. This is especially notable when the authentication password
-    ## changes on redeploys. This is disabled by default because we do not recommend using the subchart deployment for production deployments.
-    persistence:
-      # -- enable PostgreSQL Primary data persistence using PVC
-      enabled: false
 
   image:
-    # -- Image repository.  Defaults to legacy bitnami repository for postgres 14.13.0 availability.
-    repository: bitnamilegacy/postgresql
-    # -- Version tag, corresponds to tags at https://hub.docker.com/layers/bitnamilegacy/postgresql/
-    tag: 14.13.0
+    # -- Version tag, corresponds to tags at https://hub.docker.com/_/postgres. PostgreSQL does not open the data directory of another major version: to change the major version, dump the database, start the new version and restore the dump
+    tag: "18.7"
+
+  auth:
+    # -- password for the `postgres` superuser. The server connects as this user only when `customUser.name` is empty
+    password: postgres
+
+  # The user and its database are created when PostgreSQL starts on an empty data directory. The user is not a superuser.
+  customUser:
+    # -- name for a custom user
+    name: prefect
+    # -- name for a custom database, which the custom user owns
+    database: server
+    ## This argument is only relevant when using the Postgres database included in the chart.
+    ## For an external postgres connection, use `secret` or `externalDatabase` instead.
+    # -- password for the custom user, which the chart writes in the connection string
+    password: prefect-rocks
+    # -- name of an existing Secret with the keys `CUSTOM_USER`, `CUSTOM_DB`, `CUSTOM_PASSWORD` and `connection-string`. When set, also set `secret.create` to `false`
+    existingSecret: ""
+
+  ## persistence enables a PVC that stores the database between deployments. If making changes to the database deployment, this
+  ## PVC will need to be deleted for database changes to take effect. This is especially notable when the authentication password
+  ## changes on redeploys. This is disabled by default because we do not recommend using the subchart deployment for production deployments.
+  persistence:
+    # -- enable PostgreSQL data persistence using PVC
+    enabled: false
 
 # Redis subchart - default overrides
 redis:

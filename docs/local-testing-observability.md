@@ -59,7 +59,7 @@ You should see (eventually) all of these pods `Running` and `1/1` ready:
 - `infrahub-infrahub-task-worker-*` (× 2 replicas)
 - `infrahub-database-0` (Neo4j, headless StatefulSet)
 - `infrahub-cache-*`, from the Deployment `infrahub-cache` (Valkey, which Infrahub also uses for its message bus)
-- `infrahub-postgresql-0` (used by Prefect)
+- `infrahub-task-manager-db-0` (used by Prefect)
 - `infrahub-task-manager-*` (the Prefect API server. Its Service has the fixed
   name `infrahub-task-manager`, without the release name, and the observability
   chart scrapes it by that name)

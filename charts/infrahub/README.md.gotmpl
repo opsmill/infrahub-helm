@@ -82,9 +82,14 @@ The task manager is the Prefect API server that Infrahub runs its tasks through.
 
 - The task manager runs the image that you set for Infrahub under `global`. If you pull the images from your own registry, also set `prefect-server.global.prefect.image.registry`.
 - The task manager must read the same cache, retention and size settings as the other Infrahub pods. Set them in `global.env`, for example `INFRAHUB_CACHE_ADDRESS` or `INFRAHUB_SIZE`. The installation stops with a message when a setting that the task manager uses has another value on the API server. Keep passwords, or the complete `INFRAHUB_CACHE_URL`, in a Secret, and name it in `global.envFromExistingSecrets`. A Secret cannot set the address or the port of the cache, because the chart sets them.
-- The PostgreSQL database of the task manager has no persistent volume by default, so the task history is lost each time the database pod restarts. Set `prefect-server.postgresql.primary.persistence.enabled` to `true` to keep it.
-- To use your own PostgreSQL server, set `prefect-server.postgresql.enabled` to `false` and describe the server in `prefect-server.secret`.
+- The chart installs a PostgreSQL 18 database for the task manager, under `prefect-server.postgres`. It has no persistent volume by default, so the task history is lost each time the database pod restarts. Set `prefect-server.postgres.persistence.enabled` to `true` to keep it. [Database of the task manager](https://github.com/opsmill/infrahub-helm/blob/stable/docs/task-manager-database.md) describes how to set its passwords, how to use your own PostgreSQL server, and what to do after the content of the database is lost.
 - Run one replica of the task manager. To run more, use the [`infrahub-enterprise` chart](https://github.com/opsmill/infrahub-helm/tree/stable/charts/infrahub-enterprise#background-services-of-the-task-manager), which runs the background services of the task manager in their own Deployment.
+
+## Upgrading from a chart version before 6.0.0
+
+From version 6.0.0, the database of the task manager is PostgreSQL 18 instead of PostgreSQL 14, and its values are under `prefect-server.postgres` instead of `prefect-server.postgresql`. The upgrade stops with a message, and changes nothing in the cluster, while your values hold the `prefect-server.postgresql` key.
+
+`helm upgrade` does not copy the content of the database. Before you upgrade, view [Upgrading from a chart version before 6.0.0](https://github.com/opsmill/infrahub-helm/blob/stable/docs/task-manager-database.md#upgrading-from-a-chart-version-before-600), which lists the new keys and the steps that keep the task history.
 
 ## Upgrading from a chart version before 5.0.0
 
@@ -96,7 +101,7 @@ Before you upgrade:
 4. If you use your own cache server, move its `INFRAHUB_CACHE_*` variables from the `env` of the API server and the task workers to `global.env`, so that the task manager also reads them.
 5. Remove the values under `prefect-server` that repeat the image of Infrahub, start the task manager with `uvicorn --factory`, or name the cache server `<release>-cache-master`.
 6. If you run the background services in their own Deployment, set `prefect-server.backgroundServices.command` to `["/usr/bin/tini", "-g", "--"]` and `prefect-server.backgroundServices.args` to `["infrahub", "tasks", "background-services"]`.
-7. Replace the host name `prefect-server` with `infrahub-task-manager` wherever you use it, for example in your own Ingress. The upgrade replaces the Deployment and the Service of the task manager with new ones of this name, and the task manager is not available until its new pod is ready. The database keeps its name and its volume.
+7. Replace the host name `prefect-server` with `infrahub-task-manager` wherever you use it, for example in your own Ingress. The upgrade replaces the Deployment and the Service of the task manager with new ones of this name, and the task manager is not available until its new pod is ready. The database changes in version 6.0.0: also follow [Upgrading from a chart version before 6.0.0](#upgrading-from-a-chart-version-before-600).
 
 {{ template "chart.maintainersSection" . }}
 

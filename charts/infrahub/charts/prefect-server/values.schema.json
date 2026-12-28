@@ -1557,40 +1557,39 @@
         "database": { "type": "string" }
       }
     },
-    "postgresql": {
+    "postgres": {
       "type": "object",
+      "additionalProperties": true,
       "properties": {
         "enabled": { "type": "boolean" },
-        "auth": {
-          "type": "object",
-          "properties": {
-            "enablePostgresUser": { "type": "boolean" },
-            "database": { "type": "string" },
-            "username": { "type": "string" },
-            "password": { "type": "string" }
-          }
-        },
-        "primary": {
-          "type": "object",
-          "properties": {
-            "initdb": {
-              "type": "object",
-              "properties": {
-                "user": { "type": "string" }
-              }
-            },
-            "persistence": {
-              "type": "object",
-              "properties": {
-                "enabled": { "type": "boolean" }
-              }
-            }
-          }
-        },
         "image": {
           "type": "object",
           "properties": {
             "tag": { "type": "string" }
+          }
+        },
+        "auth": {
+          "type": "object",
+          "properties": {
+            "username": { "type": "string" },
+            "password": { "type": "string" },
+            "database": { "type": "string" },
+            "existingSecret": { "type": "string" }
+          }
+        },
+        "customUser": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string" },
+            "database": { "type": "string" },
+            "password": { "type": "string" },
+            "existingSecret": { "type": "string" }
+          }
+        },
+        "persistence": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" }
           }
         }
       }

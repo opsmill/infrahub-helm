@@ -2,11 +2,11 @@ dependencies:
 - name: common
   repository: https://charts.bitnami.com/bitnami
   version: 2.41.0
-- name: postgresql
-  repository: https://charts.bitnami.com/bitnami
-  version: 12.12.10
+- name: postgres
+  repository: oci://registry-1.docker.io/cloudpirates
+  version: 0.23.0
 - name: redis
   repository: https://charts.bitnami.com/bitnami
   version: 28.1.0
-digest: sha256:907281fbf8c9dff2361b1effe34a723df9a97ee5e99cafa63c581d10e1890e6f
-generated: "2026-10-21T03:27:46.897288284Z"
+digest: sha256:1e902c85e51116548f3c0c0cfe308d3e2fe02371e280f0056a48544a29c7e852
+generated: "2026-12-23T17:41:28.208671002Z"
