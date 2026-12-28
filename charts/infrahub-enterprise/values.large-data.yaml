@@ -2,6 +2,9 @@
 ---
 configPreset: large-data
 infrahub:
+  global:
+    env:
+      INFRAHUB_SIZE: large-data
   infrahubServer:
     replicas: 4
     resources:
@@ -44,51 +47,6 @@ infrahub:
             value: "100"
     server:
       replicaCount: 1
-      env:
-        - name: PREFECT_UI_SERVE_BASE
-          value: /
-        - name: PREFECT__SERVER_WEBSERVER_ONLY
-          value: "true"
-        - name: PREFECT_API_DATABASE_MIGRATE_ON_START
-          value: "false"
-        - name: PREFECT_API_BLOCKS_REGISTER_ON_START
-          value: "false"
-        - name: WEB_CONCURRENCY
-          value: "1"
-        - name: PREFECT_REDIS_MESSAGING_PUBLISHER_BATCH_SIZE
-          value: "20"
     backgroundServices:
       replicaCount: 1
       runAsSeparateDeployment: true
-      messaging:
-        redis:
-          host: "example-infrahub-cache" # Set correct hostname
-          db: 1
-        docket:
-          url: "redis://example-infrahub-cache:6379/2" # Set correct hostname
-      args:
-        - sh
-        - -c
-        - |
-          until curl -fsS --max-time 5 -o /dev/null http://prefect-server:4200/api/health; do
-            sleep 10
-          done
-          exec infrahub tasks background-services
-      env:
-        # The image bakes PROMETHEUS_MULTIPROC_DIR to a path that is read-only here; blank it so prometheus_client's multiprocess metric files land in the writable workdir instead of failing.
-        - name: PROMETHEUS_MULTIPROC_DIR
-          value: ""
-        - name: PREFECT_API_BLOCKS_REGISTER_ON_START
-          value: "false"
-        - name: PREFECT_REDIS_MESSAGING_PUBLISHER_BATCH_SIZE
-          value: "20"
-        - name: PREFECT_SERVER_SERVICES_EVENT_PERSISTER_READ_BATCH_SIZE
-          value: "80"
-        - name: PREFECT_SERVER_SERVICES_EVENT_PERSISTER_BATCH_SIZE
-          value: "80"
-        - name: PREFECT_SERVER_SERVICES_TASK_RUN_RECORDER_READ_BATCH_SIZE
-          value: "20"
-        - name: PREFECT_SERVER_SERVICES_TASK_RUN_RECORDER_BATCH_SIZE
-          value: "20"
-        - name: PREFECT_SERVER_SERVICES_TRIGGERS_READ_BATCH_SIZE
-          value: "20"
