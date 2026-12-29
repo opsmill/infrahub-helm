@@ -78,6 +78,15 @@ The chart's helpers default to `global.infrahubReleaseName: infrahub` and
 the current namespace, so no overrides are needed when both releases live in
 the `infrahub` namespace and the infrahub release is named `infrahub`.
 
+The chart reads the task manager at the Service `infrahub-task-manager`, the
+name that the infrahub chart uses from version 5.0.0. If `version` in
+`charts/infrahub/Chart.yaml` is lower, the Service is `prefect-server`, so add
+this option to the install command:
+
+```sh
+    --set prefectExporter.prefectApiUrl=http://prefect-server:4200/api
+```
+
 If you used a different release name for infrahub, override it:
 
 ```sh
@@ -159,7 +168,7 @@ Click each and hit **Save & test** — all three should report healthy.
 
 ### Verify dashboards
 
-Go to **Dashboards**. You should see seven dashboards provisioned (one
+Go to **Dashboards**. You should see six dashboards provisioned (one
 ConfigMap per dashboard, labelled `grafana_dashboard=1`):
 
 - Container Resources
@@ -168,7 +177,6 @@ ConfigMap per dashboard, labelled `grafana_dashboard=1`):
 - Neo4j Monitoring
 - Prefect Flow Run Overview
 - Prefect Platform Overview
-- RabbitMQ Instance Monitoring
 
 Open **Infrahub Monitoring** — panels backed by Prometheus should populate
 within a few minutes.
@@ -198,11 +206,11 @@ In **Explore**, pick the **Prometheus** datasource, and run:
 group by (job) ({__name__!=""})
 ```
 
-You should see 8 jobs: `infrahub-server`, `infrahub-worker`, `logs`,
-`message-queue`, `node-exporter`, `prometheus`, `task-manager`,
-`task-manager-exporter`. The `database` job is not present by default
-because the Neo4j chart doesn't expose prometheus metrics (see "Service
-discovery and toggles" below).
+You should see 7 jobs: `infrahub-server`, `infrahub-worker`, `logs`,
+`node-exporter`, `prometheus`, `task-manager`, `task-manager-exporter`.
+The `database` job is not present by default because the Neo4j chart
+doesn't expose prometheus metrics (see "Service discovery and toggles"
+below).
 
 For Prefect-specific metrics:
 
@@ -318,7 +326,6 @@ annotation- or label-based auto-discovery. The default scrape list is:
 | `prometheus` | `<obs-release>-prometheus-server:80` | self |
 | `infrahub-server` | `<infrahub-release>-infrahub-server:8000` | infrahub |
 | `infrahub-worker` | pods labelled `service=infrahub-task-worker`, port `8000` | infrahub |
-| `message-queue` | `<infrahub-release>-message-queue:15692` | infrahub (RabbitMQ exporter) |
 | `database` | `<infrahub-release>-database:2004` | infrahub (Neo4j metrics) |
 | `task-manager-exporter` | `<obs-release>-infrahub-observability-prefect-exporter:8000` | this chart (Prefect exporter) |
 | `task-manager` | `<infrahub-release>-task-manager-server:4200/api/metrics` | infrahub (Prefect server) |
