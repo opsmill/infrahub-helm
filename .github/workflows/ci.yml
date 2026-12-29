@@ -120,6 +120,8 @@ jobs:
         with:
           submodules: true
       - uses: "azure/setup-helm@v5.0.0"
+      - name: "Updating dependencies: infrahub-sync"
+        run: "helm dependency update charts/infrahub-sync"
       # The chart refuses to render without credentials; the lint values name
       # an existing Secret.
       - name: "Linting: helm lint infrahub-sync"

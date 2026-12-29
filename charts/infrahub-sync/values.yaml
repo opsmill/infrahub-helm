@@ -13,7 +13,8 @@ image:
   # -- Image pull policy
   pullPolicy: IfNotPresent
 
-# -- Image pull secrets, applied to every pod of the release
+# -- Image pull secrets, applied to every pod of the release except the PostgreSQL pod, which reads
+# `postgresql.image.pullSecrets`
 imagePullSecrets: []
 
 # -- Override the chart name
@@ -42,8 +43,9 @@ credentials:
   s3AccessKey: ""
   # -- `INFRAHUB_SYNC_S3_SECRET_KEY`: the object store secret key. Required
   s3SecretKey: ""
-  # -- `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD`: the PostgreSQL administrator password. Required
-  # with the bundled PostgreSQL
+  # -- `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD`: the administrator password of the bundled
+  # PostgreSQL, required with it. The chart stores it in the Secret that
+  # `postgresql.auth.existingSecret` names. PostgreSQL applies it only when it creates its volume
   postgresAdminPassword: ""
   # -- `INFRAHUB_SYNC_PRODUCT_PASSWORD`: the password of the product role. Required with the
   # bundled PostgreSQL. It is used in a connection string, so it must be URL-safe
@@ -129,7 +131,8 @@ proxy:
 
 # -- The bundled object store (Silo, a maintained build of the MinIO server, AGPLv3)
 objectStore:
-  # -- Deploy the bundled object store. When false, set `s3.endpointUrl`
+  # -- Deploy the bundled object store. When false, set `s3.endpointUrl` to an S3-compatible store
+  # that refuses a `PutObject` with `If-None-Match: *` when the object exists
   enabled: true
   # -- Object store image, pinned by digest as in `docker-compose.yml`
   image:
@@ -172,21 +175,14 @@ s3:
   # -- `INFRAHUB_SYNC_S3_ADDRESSING_STYLE`: `path` or `virtual`. Empty means `path`
   addressingStyle: ""
 
-# -- The bundled PostgreSQL
+# -- The bundled PostgreSQL, installed by the
+# [CloudPirates `postgres` chart](https://github.com/CloudPirates-io/helm-charts/tree/main/charts/postgres)
+# from the official `postgres` image. Every value of that chart can be set here. The `product` and
+# `prefect` values below belong to this chart: the bootstrap Job creates these roles and databases
 postgresql:
   # -- Deploy the bundled PostgreSQL. When false, set `credentials.databaseUrl` and
   # `credentials.prefectDatabaseUrl`, or provide them in `credentials.existingSecret`
   enabled: true
-  # -- PostgreSQL image, pinned by digest as in `docker-compose.yml`
-  image:
-    # -- Image repository
-    repository: postgres
-    # -- Image tag, as a string: quote a numeric tag
-    tag: 16-alpine
-    # -- Image digest
-    digest: sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
-  # -- Administrator role
-  adminRole: postgres
   # -- Role that owns the product database
   productRole: infrahub_sync
   # -- Product database
@@ -195,12 +191,49 @@ postgresql:
   prefectRole: prefect
   # -- Prefect database
   prefectDatabase: prefect
-  # -- Persistent volume of PostgreSQL
+  image:
+    # -- Image registry
+    registry: docker.io
+    # -- Image repository
+    repository: postgres
+    # -- Image tag and digest, the ones of the Infrahub Sync `docker-compose.yml`. A new major
+    # version does not read the data of the previous one
+    tag: 16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+    # -- Image pull policy
+    imagePullPolicy: IfNotPresent
+    # -- Image pull secrets of the PostgreSQL pod, which does not read `imagePullSecrets`
+    pullSecrets: []
+  auth:
+    # -- Administrator role
+    username: postgres
+    # -- Name of the Secret that holds the administrator password, a template. The chart creates
+    # the default one from `credentials.postgresAdminPassword`. With `credentials.existingSecret`,
+    # set the name of an existing Secret here too, for example the same one
+    existingSecret: "{{ .Release.Name }}-postgresql-admin"
+    secretKeys:
+      # -- Key of the Secret that holds the administrator password
+      adminPasswordKey: INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD
   persistence:
     # -- Size of the volume claim
     size: 10Gi
     # -- Storage class of the volume claim. Empty means the cluster default
     storageClass: ""
+  # -- Pod security context. 70 is the `postgres` user of the Alpine image
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 70
+    runAsGroup: 70
+    fsGroup: 70
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile:
+      type: RuntimeDefault
+  # -- Container security context
+  containerSecurityContext:
+    runAsUser: 70
+    runAsGroup: 70
+  global:
+    # -- Give the PostgreSQL pod the service link variables of the namespace
+    enableServiceLinks: false
   # -- Resource requests and limits
   resources: {}
   # -- Node selector
@@ -248,9 +281,9 @@ api:
   # -- Additional environment variables (a list of `env` entries)
   extraEnv: []
 
-# -- The worker
+# -- The workers, the pods of a StatefulSet
 worker:
-  # -- Number of replicas. One is the only tested value
+  # -- Number of workers. Each worker takes runs from the same work pool
   replicaCount: 1
   # -- `INFRAHUB_SYNC_API_URL`: the address at which the worker reaches the Sync API to read the
   # values of stored credentials. Empty means the Sync API Service of the release,
@@ -259,20 +292,20 @@ worker:
   # accepts an `https://` address, such as one served by a TLS proxy in front of the Sync API,
   # and trusts the certificates of `caCertificates`
   apiUrl: ""
-  # -- The volume of the adapter versions that the worker installs, mounted at
+  # -- The volume of the adapter versions that a worker installs, mounted at
   # `/var/lib/infrahub-sync-unpack` without `noexec`, which `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`
-  # names. The worker loads compiled code from it. Give each worker pod its own volume: the
+  # names. The worker loads compiled code from it. Each worker has its own volume, because the
   # locks on the installed versions do not hold across nodes
   adapters:
     persistence:
-      # -- Keep the installed versions on a volume claim, so a restarted pod finds them. When
-      # false, the volume is an `emptyDir` and the worker installs the versions again after
-      # each restart. Requires `worker.replicaCount` 1: the claim is `ReadWriteOnce`, and every
-      # worker pod would mount it
+      # -- Keep the installed versions of each worker on a volume claim of its own, so a restarted
+      # worker finds them. When false, the volume is an `emptyDir` and the worker installs the
+      # versions again after each restart. Kubernetes refuses to change this value, `size` or
+      # `storageClass` on an installed release: delete the worker StatefulSet, then upgrade
       enabled: false
-      # -- Size of the volume claim. One installed version is limited to 256 MiB by default
+      # -- Size of each volume claim. One installed version is limited to 256 MiB by default
       size: 5Gi
-      # -- Storage class of the volume claim. Empty means the cluster default
+      # -- Storage class of the volume claims. Empty means the cluster default
       storageClass: ""
   # -- Resource requests and limits
   resources: {}
@@ -329,12 +362,13 @@ bootstrap:
   extraEnv: []
 
 # -- How long the init containers of the Prefect server and the bootstrap Job wait for
-# PostgreSQL, the object store and the Prefect server before they fail, in seconds
+# PostgreSQL, the Prefect database, the object store and the Prefect server before they fail, in
+# seconds
 waitTimeoutSeconds: 600
 
 # -- The init containers of the Prefect server and the bootstrap Job: the waits for PostgreSQL,
-# the object store and the Prefect server, and `ensure-databases`
-initContainers:
+# the Prefect database, the object store and the Prefect server, and `ensure-databases`
+initContainer:
   # -- Resource requests and limits of each init container. A namespace with a ResourceQuota
   # refuses a pod whose containers set none
   resources:

@@ -26,6 +26,18 @@ TEST_WORKER_TOKEN = "worker-test-" * 2
 TEST_ENCRYPTION_KEY = base64.b64encode(bytes(32)).decode()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def chart_dependencies() -> None:
+    """Download the chart's dependencies when `charts/` does not hold the pinned versions."""
+    pinned = yaml.safe_load((CHART / "Chart.yaml").read_text())["dependencies"]
+    if all(
+        (CHART / "charts" / f"{entry['name']}-{entry['version']}.tgz").is_file()
+        for entry in pinned
+    ):
+        return
+    subprocess.run(["helm", "dependency", "update", str(CHART)], check=True)
+
+
 def render(
     values: dict, *, expect_failure: bool = False, extra_args: tuple[str, ...] = ()
 ) -> list[dict] | str:
@@ -90,7 +102,10 @@ def valid_values() -> dict:
 @pytest.fixture
 def existing_secret_values() -> dict:
     """Valid values that name an existing Secret instead of setting credentials."""
-    return {"credentials": {"existingSecret": "infrahub-sync"}}
+    return {
+        "credentials": {"existingSecret": "infrahub-sync"},
+        "postgresql": {"auth": {"existingSecret": "infrahub-sync"}},
+    }
 
 
 # Harness self-tests
@@ -114,10 +129,69 @@ def test_valid_values_create_the_secret_with_set_keys_only(valid_values):
         "INFRAHUB_SYNC_PREFECT_AUTH_STRING",
         "INFRAHUB_SYNC_S3_ACCESS_KEY",
         "INFRAHUB_SYNC_S3_SECRET_KEY",
-        "INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD",
         "INFRAHUB_SYNC_PRODUCT_PASSWORD",
         "INFRAHUB_SYNC_PREFECT_PASSWORD",
     }
+    # The PostgreSQL dependency reads this one, which holds the administrator password only.
+    admin = find(documents, "Secret", "sync-postgresql-admin")
+    assert set(admin["data"]) == {"INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD"}
+
+
+def postgresql_admin_references(documents: list[dict]) -> dict[str, dict]:
+    """Return the administrator password reference of PostgreSQL and of `ensure-databases`."""
+    server = main_container(workload(documents, "postgresql"))
+    client = init_container(workload(documents, "bootstrap"), "ensure-databases")
+    return {
+        "server": env_value(server, "POSTGRES_PASSWORD")["valueFrom"]["secretKeyRef"],
+        "client": env_value(client, "PGPASSWORD")["valueFrom"]["secretKeyRef"],
+    }
+
+
+@pytest.mark.parametrize("fullname_override", ["", "other"])
+def test_postgresql_and_its_client_read_the_same_generated_password(
+    valid_values, fullname_override
+):
+    """The dependency cannot read `fullnameOverride`, so the Secret name must not follow it."""
+    valid_values["fullnameOverride"] = fullname_override
+    documents = render(valid_values)
+    expected = {
+        "name": "sync-postgresql-admin",
+        "key": "INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD",
+    }
+    assert postgresql_admin_references(documents) == {"server": expected, "client": expected}
+    assert find(documents, "Secret", expected["name"]) is not None
+
+
+def test_postgresql_and_its_client_read_the_same_existing_secret(existing_secret_values):
+    existing_secret_values["postgresql"]["auth"] = {
+        "existingSecret": "database-admin",
+        "secretKeys": {"adminPasswordKey": "password"},
+    }
+    documents = render(existing_secret_values)
+    expected = {"name": "database-admin", "key": "password"}
+    assert postgresql_admin_references(documents) == {"server": expected, "client": expected}
+    assert all(document["kind"] != "Secret" for document in documents)
+
+
+def test_own_postgresql_admin_secret_needs_no_password_value(valid_values):
+    del valid_values["credentials"]["postgresAdminPassword"]
+    valid_values["postgresql"] = {"auth": {"existingSecret": "database-admin"}}
+    documents = render(valid_values)
+    assert [d["metadata"]["name"] for d in documents if d["kind"] == "Secret"] == [FULLNAME]
+    assert postgresql_admin_references(documents)["client"]["name"] == "database-admin"
+
+
+def test_existing_secret_without_the_postgresql_admin_secret_is_refused(existing_secret_values):
+    """Without this refusal, PostgreSQL would wait for a Secret that nothing creates."""
+    del existing_secret_values["postgresql"]
+    error = render(existing_secret_values, expect_failure=True)
+    assert "postgresql.auth.existingSecret must name the Secret" in error
+    assert 'set postgresql.auth.existingSecret to "infrahub-sync" too' in error
+
+
+def test_an_external_postgresql_needs_no_postgresql_admin_secret(existing_secret_values):
+    existing_secret_values["postgresql"] = {"enabled": False}
+    render(existing_secret_values)
 
 
 def test_registry_login_failure_message_leaves_out_the_password():
@@ -253,20 +327,31 @@ def test_bad_worker_api_url_is_refused(existing_secret_values, url):
     assert "worker.apiUrl must be an http:// or https:// address" in error
 
 
-def test_worker_claim_with_several_workers_is_refused(existing_secret_values):
+@pytest.mark.parametrize("persistence", [False, True])
+def test_several_workers_get_a_volume_each(existing_secret_values, persistence):
     existing_secret_values["worker"] = {
-        "replicaCount": 2,
-        "adapters": {"persistence": {"enabled": True}},
+        "replicaCount": 3,
+        "adapters": {"persistence": {"enabled": persistence}},
     }
-    error = render(existing_secret_values, expect_failure=True)
-    assert "worker.adapters.persistence.enabled requires worker.replicaCount 1" in error
-
-
-def test_several_workers_get_a_volume_each(existing_secret_values):
-    existing_secret_values["worker"] = {"replicaCount": 3}
     documents = render(existing_secret_values)
+    worker = workload(documents, "worker")
+    assert worker["spec"]["replicas"] == 3
+    # No claim is shared: a claim comes from the StatefulSet's template, one for each pod.
     assert all(document["kind"] != "PersistentVolumeClaim" for document in documents)
-    assert workload(documents, "worker")["spec"]["replicas"] == 3
+    assert not any("persistentVolumeClaim" in volume for volume in pod_spec(worker)["volumes"])
+    assert bool(worker["spec"].get("volumeClaimTemplates")) == persistence
+
+
+def test_the_worker_stateful_set_names_its_headless_service(valid_values):
+    documents = render(valid_values)
+    worker = workload(documents, "worker")
+    assert worker["kind"] == "StatefulSet"
+    # `OrderedReady` would keep an upgrade from replacing a worker that does not start.
+    assert worker["spec"]["podManagementPolicy"] == "Parallel"
+    service = find(documents, "Service", worker["spec"]["serviceName"])
+    assert service["spec"]["clusterIP"] == "None"
+    labels = worker["spec"]["template"]["metadata"]["labels"]
+    assert service["spec"]["selector"].items() <= labels.items()
 
 
 def test_bad_addressing_style_is_refused(existing_secret_values):
@@ -290,10 +375,9 @@ def test_rr41_endpoint_with_bundled_object_store_is_refused(existing_secret_valu
     ("block", "value"),
     [
         (("image",), 3.0),
-        (("postgresql", "image"), 17),
         (("objectStore", "image"), 20261018),
     ],
-    ids=["image.tag", "postgresql.image.tag", "objectStore.image.tag"],
+    ids=["image.tag", "objectStore.image.tag"],
 )
 def test_unquoted_numeric_image_tag_is_refused(existing_secret_values, block, value):
     """A YAML number reaches the template as a float, so `3.0` would render as `3`."""
@@ -306,18 +390,25 @@ def test_unquoted_numeric_image_tag_is_refused(existing_secret_values, block, va
     assert "%!" not in error
 
 
+def test_unquoted_numeric_postgresql_tag_is_refused(existing_secret_values):
+    """The schema of the PostgreSQL dependency refuses it, before this chart's own checks."""
+    existing_secret_values["postgresql"]["image"] = {"tag": 17}
+    error = render(existing_secret_values, expect_failure=True)
+    assert "/image/tag" in error and "want string" in error
+
+
 def test_quoted_numeric_image_tags_render_as_written(existing_secret_values):
     existing_secret_values["image"] = {"tag": "3.0"}
-    existing_secret_values["postgresql"] = {"image": {"tag": "17"}}
+    existing_secret_values["postgresql"]["image"] = {"tag": "17"}
     images = {
         container["image"]
         for document in render(existing_secret_values)
         if document["kind"] in WORKLOAD_KINDS
         for container in pod_spec(document)["containers"]
-        + pod_spec(document).get("initContainers", [])
+        + init_containers(document)
     }
     assert "registry.opsmill.io/opsmill/infrahub-sync:3.0" in images
-    assert any(image.startswith("postgres:17@sha256:") for image in images), images
+    assert "docker.io/postgres:17" in images
     assert not any("%!" in image for image in images), images
 
 
@@ -400,8 +491,12 @@ def workloads(documents: list[dict]) -> list[dict]:
 
 
 def component_of(document: dict) -> str:
-    """Return the `app.kubernetes.io/component` label of a document."""
-    return document["metadata"]["labels"]["app.kubernetes.io/component"]
+    """Return the component label of a document, or its name label when it has none.
+
+    The PostgreSQL dependency sets no component label, and the name label `postgresql`.
+    """
+    labels = document["metadata"]["labels"]
+    return labels.get("app.kubernetes.io/component", labels["app.kubernetes.io/name"])
 
 
 def workload(documents: list[dict], component: str) -> dict:
@@ -423,7 +518,12 @@ def pod_spec(document: dict) -> dict:
 def containers(document: dict) -> list[dict]:
     """Return the init containers and containers of a workload."""
     spec = pod_spec(document)
-    return [*spec.get("initContainers", []), *spec["containers"]]
+    return [*init_containers(document), *spec["containers"]]
+
+
+def init_containers(document: dict) -> list[dict]:
+    """Return the init containers of a workload. The PostgreSQL dependency renders `null`."""
+    return pod_spec(document).get("initContainers") or []
 
 
 def main_container(document: dict) -> dict:
@@ -502,9 +602,9 @@ def test_rr01_release_holds_exactly_these_workloads(valid_values):
     jobs = {name for kind, name in found if kind == "Job"}
     assert found - {("Job", name) for name in jobs} == {
         ("Deployment", f"{FULLNAME}-api"),
-        ("Deployment", f"{FULLNAME}-worker"),
         ("Deployment", f"{FULLNAME}-prefect-server"),
-        ("StatefulSet", f"{FULLNAME}-postgresql"),
+        ("StatefulSet", f"{FULLNAME}-worker"),
+        ("StatefulSet", "sync-postgresql"),
         ("StatefulSet", f"{FULLNAME}-object-store"),
     }
     assert len(jobs) == 1
@@ -529,7 +629,11 @@ def test_rr02_sync_containers_use_the_sync_image(valid_values, tag, expected_tag
                 assert image == f"registry.example.com/sync:{expected_tag}", container[
                     "name"
                 ]
-    assert repositories == {"registry.example.com/sync", "postgres", "pgsty/silo"}
+    assert repositories == {
+        "registry.example.com/sync",
+        "docker.io/postgres",
+        "pgsty/silo",
+    }
 
 
 @pytest.mark.parametrize("component", ["postgresql", "object-store"])
@@ -541,7 +645,9 @@ def test_rr03_bundled_images_are_pinned_by_digest(valid_values, component):
 
 @pytest.mark.parametrize("pull_secrets", [[], [{"name": "registry-credentials"}]])
 def test_rr04_image_pull_secrets_in_every_pod(valid_values, pull_secrets):
+    """The PostgreSQL dependency cannot read `imagePullSecrets`, so it has a value of its own."""
     valid_values["imagePullSecrets"] = pull_secrets
+    valid_values["postgresql"] = {"image": {"pullSecrets": pull_secrets}}
     documents = render(valid_values)
     for document in workloads(documents):
         assert pod_spec(document).get("imagePullSecrets", []) == pull_secrets, (
@@ -610,7 +716,7 @@ def test_rr07_api_and_worker_share_no_volume_source(valid_values):
     assert not set(sources("api")) & set(sources("worker"))
 
 
-def test_rr08_only_the_stateful_sets_claim_volumes(valid_values):
+def test_rr08_only_the_stores_claim_volumes_by_default(valid_values):
     documents = render(valid_values)
     claiming = {
         component_of(document)
@@ -633,6 +739,7 @@ def test_rr09_no_pod_mounts_a_service_account_token(valid_values):
 
 def test_rr10_no_credential_value_with_an_existing_secret(valid_values):
     valid_values["credentials"]["existingSecret"] = "infrahub-sync"
+    valid_values["postgresql"] = {"auth": {"existingSecret": "infrahub-sync"}}
     documents = render(valid_values)
     text = yaml.safe_dump_all(documents)
     for value in (TEST_CREDENTIAL, TEST_WORKER_TOKEN, TEST_ENCRYPTION_KEY):
@@ -666,18 +773,14 @@ def test_rr11_prefect_api_credential_reaches_only_its_clients(valid_values):
     ("postgresql", "key", "expected"),
     [
         # The bootstrap Job's `ensure-databases` init container creates the Prefect role.
-        (
-            True,
-            "INFRAHUB_SYNC_PREFECT_PASSWORD",
-            {"postgresql", "prefect-server", "bootstrap"},
-        ),
+        (True, "INFRAHUB_SYNC_PREFECT_PASSWORD", {"prefect-server", "bootstrap"}),
         (False, "INFRAHUB_SYNC_PREFECT_DATABASE_URL", {"prefect-server"}),
     ],
 )
-def test_rr12_prefect_database_credential_reaches_only_postgresql_and_prefect(
+def test_rr12_prefect_database_credential_reaches_only_bootstrap_and_prefect(
     existing_secret_values, postgresql, key, expected
 ):
-    existing_secret_values["postgresql"] = {"enabled": postgresql}
+    existing_secret_values["postgresql"]["enabled"] = postgresql
     documents = render(existing_secret_values)
     assert components_reading(documents, key) == expected
 
@@ -876,7 +979,7 @@ def test_rr19_api_and_worker_receive_the_product_database_url(
 def test_rr19_bootstrap_is_a_plain_job_and_no_init_container(valid_values):
     documents = render(valid_values)
     for document in workloads(documents):
-        for container in pod_spec(document).get("initContainers", []):
+        for container in init_containers(document):
             assert "infrahub_sync.service.bootstrap" not in json.dumps(container), (
                 component_of(document)
             )
@@ -902,8 +1005,12 @@ def test_rr19_bootstrap_is_a_plain_job_and_no_init_container(valid_values):
     ]
 
 
-POSTGRESQL_IMAGE_INIT_CONTAINERS = {"wait-for-postgresql", "ensure-databases"}
-ENSURE_DATABASES_VOLUMES = {"postgresql-init", "ensure-databases-tmp"}
+POSTGRESQL_IMAGE_INIT_CONTAINERS = {
+    "wait-for-postgresql",
+    "wait-for-prefect-database",
+    "ensure-databases",
+}
+ENSURE_DATABASES_VOLUMES = {"databases-script", "ensure-databases-tmp"}
 
 
 def init_container(document, name):
@@ -919,13 +1026,15 @@ def test_bootstrap_with_external_stores_waits_only_for_prefect(external_postgres
     assert not names & ENSURE_DATABASES_VOLUMES
 
 
-def test_ensure_databases_runs_the_init_script_over_tcp(valid_values):
-    """The same script the PostgreSQL entrypoint runs, against the Service, as the administrator."""
-    job = workload(render(valid_values), "bootstrap")
+def test_ensure_databases_runs_its_script_as_the_administrator(valid_values):
+    documents = render(valid_values)
+    job = workload(documents, "bootstrap")
     container = init_container(job, "ensure-databases")
     assert container["command"] == ["/bin/sh", "/scripts/databases.sh"]
-    assert env_value(container, "PGHOST")["value"] == f"{FULLNAME}-postgresql"
+    assert env_value(container, "PGHOST")["value"] == "sync-postgresql"
+    assert find(documents, "Service", "sync-postgresql") is not None
     assert env_value(container, "PGUSER")["value"] == "postgres"
+    assert env_value(container, "PGDATABASE")["value"] == "postgres"
     assert (
         env_value(container, "PGPASSWORD")["valueFrom"]["secretKeyRef"]["key"]
         == "INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD"
@@ -933,11 +1042,100 @@ def test_ensure_databases_runs_the_init_script_over_tcp(valid_values):
     for name in ("INFRAHUB_SYNC_PRODUCT_ROLE", "INFRAHUB_SYNC_PREFECT_DATABASE"):
         assert env_value(container, name) is not None, name
     volumes = {volume["name"]: volume for volume in pod_spec(job)["volumes"]}
-    assert volumes["postgresql-init"]["configMap"] == {
-        "name": f"{FULLNAME}-postgresql-init",
+    assert volumes["databases-script"]["configMap"] == {
+        "name": f"{FULLNAME}-databases",
         "defaultMode": 0o555,
     }
+    script = find(documents, "ConfigMap", f"{FULLNAME}-databases")["data"]["databases.sh"]
+    assert "$$" not in script
+    assert '"${INFRAHUB_SYNC_PRODUCT_ROLE}"' in script
     assert TEST_CREDENTIAL not in json.dumps(container)
+
+
+def test_postgresql_values_reach_every_client(valid_values):
+    """A changed name, port, role or image of the dependency applies to the clients too."""
+    valid_values["postgresql"] = {
+        "fullnameOverride": "database",
+        "service": {"port": 6432},
+        "auth": {"username": "root"},
+        "image": {"registry": "registry.example.com", "tag": "16.9"},
+    }
+    documents = render(valid_values)
+    assert find(documents, "Service", "database")["spec"]["ports"][0]["port"] == 6432
+    for component in ("api", "worker", "bootstrap"):
+        container = main_container(workload(documents, component))
+        url = env_value(container, "INFRAHUB_SYNC_DATABASE_URL")["value"]
+        assert url.endswith("@database:6432/infrahub_sync"), url
+    prefect = workload(documents, "prefect-server")
+    url = env_value(main_container(prefect), "PREFECT_SERVER_DATABASE_CONNECTION_URL")["value"]
+    assert url.endswith("@database:6432/prefect"), url
+    job = workload(documents, "bootstrap")
+    for container in (
+        init_container(prefect, "wait-for-prefect-database"),
+        init_container(job, "ensure-databases"),
+    ):
+        assert env_value(container, "PGHOST")["value"] == "database"
+        assert env_value(container, "PGPORT")["value"] == "6432"
+        assert container["image"] == "registry.example.com/postgres:16.9"
+    assert env_value(init_container(job, "ensure-databases"), "PGUSER")["value"] == "root"
+    assert init_container(job, "wait-for-postgresql")["command"][-4:] == [
+        "database", "6432", "600", "root",
+    ]
+
+
+def test_every_documented_postgresql_value_reaches_the_dependency(valid_values):
+    """The dependency accepts unknown keys, so a key that it renames would have no effect."""
+    toleration = {"key": "sentinel", "operator": "Exists"}
+    affinity = {"nodeAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": {
+        "nodeSelectorTerms": [{"matchExpressions": [{"key": "sentinel", "operator": "Exists"}]}]
+    }}}
+    values = {
+        "image": {"imagePullPolicy": "Always", "pullSecrets": [{"name": "sentinel"}]},
+        "persistence": {"size": "77Gi", "storageClass": "sentinel"},
+        "podSecurityContext": {"fsGroup": 7070},
+        "containerSecurityContext": {"runAsUser": 7071},
+        "global": {"enableServiceLinks": True},
+        "resources": {"requests": {"cpu": "77m"}},
+        "nodeSelector": {"sentinel": "node"},
+        "tolerations": [toleration],
+        "affinity": affinity,
+        "podAnnotations": {"sentinel": "annotation"},
+        "podLabels": {"sentinel": "label"},
+    }
+    documented = yaml.safe_load((CHART / "values.yaml").read_text())["postgresql"]
+    # The other tests cover the roles, the databases and the `auth` values.
+    own = {"enabled", "productRole", "productDatabase", "prefectRole", "prefectDatabase", "auth"}
+    assert set(values) == set(documented) - own
+    valid_values["postgresql"] = values
+    statefulset = workload(render(valid_values), "postgresql")
+    spec, container = pod_spec(statefulset), main_container(statefulset)
+    metadata = statefulset["spec"]["template"]["metadata"]
+    [claim] = statefulset["spec"]["volumeClaimTemplates"]
+    assert container["imagePullPolicy"] == "Always"
+    assert spec["imagePullSecrets"] == [{"name": "sentinel"}]
+    assert claim["spec"]["resources"]["requests"]["storage"] == "77Gi"
+    assert claim["spec"]["storageClassName"] == "sentinel"
+    assert spec["securityContext"]["fsGroup"] == 7070
+    assert container["securityContext"]["runAsUser"] == 7071
+    assert spec["enableServiceLinks"] is True
+    assert container["resources"] == {"requests": {"cpu": "77m"}}
+    assert spec["nodeSelector"] == {"sentinel": "node"}
+    assert spec["tolerations"] == [toleration]
+    assert spec["affinity"] == affinity
+    assert metadata["annotations"]["sentinel"] == "annotation"
+    assert metadata["labels"]["sentinel"] == "label"
+
+
+def test_the_prefect_server_waits_for_its_own_database(valid_values):
+    """The bootstrap Job creates the Prefect role, before it waits for the Prefect server."""
+    prefect = workload(render(valid_values), "prefect-server")
+    container = init_container(prefect, "wait-for-prefect-database")
+    assert env_value(container, "PGUSER")["value"] == "prefect"
+    assert env_value(container, "PGDATABASE")["value"] == "prefect"
+    assert secret_keys(prefect) == {
+        "INFRAHUB_SYNC_PREFECT_PASSWORD",
+        "INFRAHUB_SYNC_PREFECT_AUTH_STRING",
+    }
 
 
 def test_a_renamed_role_gives_a_new_bootstrap_job(valid_values):
@@ -966,16 +1164,16 @@ def test_http_waits_run_under_tini(valid_values, name):
 def test_every_init_container_sets_resources(valid_values):
     expected = {"requests": {"cpu": "10m", "memory": "64Mi"}, "limits": {"memory": "128Mi"}}
     for document in workloads(render(valid_values)):
-        for container in pod_spec(document).get("initContainers", []):
+        for container in init_containers(document):
             assert container["resources"] == expected, container["name"]
 
 
 def test_init_container_resources_follow_the_value(valid_values):
     """Helm merges the given map into the default, as for any map value."""
-    valid_values["initContainers"] = {"resources": {"requests": {"cpu": "50m"}}}
+    valid_values["initContainer"] = {"resources": {"requests": {"cpu": "50m"}}}
     expected = {"requests": {"cpu": "50m", "memory": "64Mi"}, "limits": {"memory": "128Mi"}}
     for document in workloads(render(valid_values)):
-        for container in pod_spec(document).get("initContainers", []):
+        for container in init_containers(document):
             assert container["resources"] == expected, container["name"]
 
 
@@ -1060,48 +1258,31 @@ def test_rr23_no_service_links(valid_values, component):
 
 @pytest.mark.parametrize(
     ("component", "strategy"),
-    [("api", "RollingUpdate"), ("worker", "Recreate"), ("prefect-server", "Recreate")],
+    [("api", "RollingUpdate"), ("worker", "RollingUpdate"), ("prefect-server", "Recreate")],
 )
 def test_rr24_update_strategies(valid_values, component, strategy):
-    assert (
-        workload(render(valid_values), component)["spec"]["strategy"]["type"]
-        == strategy
-    )
+    spec = workload(render(valid_values), component)["spec"]
+    # `updateStrategy` is the field of a StatefulSet, `strategy` the one of a Deployment.
+    assert (spec.get("strategy") or spec["updateStrategy"])["type"] == strategy
 
 
-def test_rr25_postgresql_init_script(valid_values):
-    documents = render(valid_values)
-    statefulset = workload(documents, "postgresql")
+def test_rr25_postgresql_reads_only_the_administrator_password(valid_values):
+    statefulset = workload(render(valid_values), "postgresql")
     container = main_container(statefulset)
-    mount = next(
-        mount
-        for mount in container["volumeMounts"]
-        if mount["mountPath"] == "/docker-entrypoint-initdb.d"
-    )
-    volume = next(
-        volume
-        for volume in pod_spec(statefulset)["volumes"]
-        if volume["name"] == mount["name"]
-    )
-    assert volume["configMap"]["defaultMode"] == 0o555
-    script = find(documents, "ConfigMap", volume["configMap"]["name"])["data"][
-        "databases.sh"
-    ]
-    assert "$$" not in script
-    assert '"${INFRAHUB_SYNC_PRODUCT_ROLE}"' in script
-    assert env_value(container, "PGUSER")["value"] == "postgres"
-    assert env_value(container, "PGDATABASE")["value"] == "postgres"
-    assert env_value(container, "PGHOST") is None
-    assert env_value(container, "PGDATA")["value"].startswith(
-        "/var/lib/postgresql/data/"
-    )
+    assert secret_keys(statefulset) == {"INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD"}
+    assert env_value(container, "POSTGRES_USER")["value"] == "postgres"
+    # A subdirectory of the mount, because a new volume can hold `lost+found`.
+    assert env_value(container, "PGDATA")["value"].startswith("/var/lib/postgresql/data/")
+    # The Alpine image runs PostgreSQL as uid 70, which the dependency's default (999) is not.
+    assert container["securityContext"]["runAsUser"] == 70
+    assert pod_spec(statefulset)["securityContext"]["fsGroup"] == 70
 
 
 @pytest.mark.parametrize("postgresql", [True, False])
 def test_rr26_referenced_variables_are_defined_earlier(
     existing_secret_values, postgresql
 ):
-    existing_secret_values["postgresql"] = {"enabled": postgresql}
+    existing_secret_values["postgresql"]["enabled"] = postgresql
     references = 0
     for document in workloads(render(existing_secret_values)):
         for container in containers(document):
@@ -1193,7 +1374,9 @@ def test_rr30_connection_strings_come_from_the_secret(
         assert not secret_keys(document) & POSTGRESQL_PASSWORD_KEYS, component_of(
             document
         )
-        assert "wait-for-postgresql" not in json.dumps(pod_spec(document))
+        assert not POSTGRESQL_IMAGE_INIT_CONTAINERS & {
+            container["name"] for container in init_containers(document)
+        }
 
 
 @pytest.mark.parametrize(
@@ -1263,7 +1446,7 @@ def test_manifest_field_types(valid_values):
                 assert isinstance(port["containerPort"], int)
     for document in documents:
         if document["kind"] == "Service":
-            for port in document["spec"]["ports"]:
+            for port in document["spec"].get("ports", []):
                 assert isinstance(port["port"], int)
 
 
@@ -1305,12 +1488,7 @@ def test_notes_hold_no_credential(valid_values):
 
 def test_postgresql_wait_names_a_role(valid_values):
     """The Sync pod's uid has no passwd entry in the PostgreSQL image, so pg_isready needs -U."""
-    prefect = workload(render(valid_values), "prefect-server")
-    wait = next(
-        container
-        for container in pod_spec(prefect)["initContainers"]
-        if container["name"] == "wait-for-postgresql"
-    )
+    wait = init_container(workload(render(valid_values), "bootstrap"), "wait-for-postgresql")
     assert '-U "$role"' in wait["command"][2]
     assert wait["command"][-1] == "postgres"
 
@@ -1333,6 +1511,8 @@ def bootstrap_job_name(values: dict, extra_args: tuple[str, ...] = ()) -> str:
         (("s3", "bucket"), "another-bucket"),
         (("settings", "workPool"), "another-pool"),
         (("credentials", "s3SecretKey"), "another-" * 3),
+        (("credentials", "postgresAdminPassword"), "another-" * 3),
+        (("postgresql", "service"), {"port": 6432}),
     ],
     ids=[
         "image.tag",
@@ -1340,6 +1520,8 @@ def bootstrap_job_name(values: dict, extra_args: tuple[str, ...] = ()) -> str:
         "s3.bucket",
         "settings.workPool",
         "credentials.s3SecretKey",
+        "credentials.postgresAdminPassword",
+        "postgresql.service",
     ],
 )
 def test_rr34_job_name_changes_with_what_the_bootstrap_reads(valid_values, path, value):
@@ -1561,16 +1743,15 @@ def test_worker_adapter_volume_can_be_a_claim(valid_values):
     valid_values["worker"] = {
         "adapters": {"persistence": {"enabled": True, "size": "8Gi", "storageClass": "fast"}}
     }
-    documents = render(valid_values)
-    claim = next(d for d in documents if d["kind"] == "PersistentVolumeClaim")
-    assert claim["metadata"]["name"] == f"{FULLNAME}-worker-adapters"
+    worker = workload(render(valid_values), "worker")
+    [claim] = worker["spec"]["volumeClaimTemplates"]
     assert claim["spec"]["accessModes"] == ["ReadWriteOnce"]
     assert claim["spec"]["storageClassName"] == "fast"
     assert claim["spec"]["resources"]["requests"]["storage"] == "8Gi"
-    assert adapter_volume(workload(documents, "worker")) == {
-        "name": "adapter-unpack",
-        "persistentVolumeClaim": {"claimName": claim["metadata"]["name"]},
-    }
+    # The claim replaces the `emptyDir`: the container mounts the volume of the claim's name.
+    assert all(v["name"] != claim["metadata"]["name"] for v in pod_spec(worker)["volumes"])
+    mounts = {m["name"]: m["mountPath"] for m in main_container(worker)["volumeMounts"]}
+    assert mounts[claim["metadata"]["name"]] == "/var/lib/infrahub-sync-unpack"
 
 
 def test_api_settings_default_to_the_sync_defaults(valid_values):
@@ -1604,7 +1785,7 @@ def test_runtime_indexes_netrc_and_proxy_reach_the_api_and_the_worker(valid_valu
         assert env["NO_PROXY"] == env["no_proxy"]
         no_proxy = env["NO_PROXY"].split(",")
         assert no_proxy[0] == "git.example.com"
-        assert f"{FULLNAME}-api" in no_proxy and "localhost" in no_proxy
+        assert {f"{FULLNAME}-api", "sync-postgresql", "localhost"} <= set(no_proxy)
         assert {"name": "runtime-netrc", "secret": {"secretName": "index-netrc", "defaultMode": 0o440}} in pod_spec(document)["volumes"]
     # The bootstrap Job and the Prefect server install no adapter.
     for component in ("bootstrap", "prefect-server"):

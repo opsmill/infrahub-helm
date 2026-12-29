@@ -2,3 +2,6 @@
 # existing Secret instead of setting credential values.
 credentials:
   existingSecret: infrahub-sync
+postgresql:
+  auth:
+    existingSecret: infrahub-sync

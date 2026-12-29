@@ -1,17 +1,33 @@
 {{- include "infrahub-sync.validate" . }}
 {{- $name := include "infrahub-sync.componentName" (dict "context" . "component" "worker") }}
 {{- $component := .Values.worker }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "infrahub-sync.labels" (dict "context" . "component" "worker") | nindent 4 }}
+spec:
+  # The headless Service that the StatefulSet names. The worker listens on no port.
+  type: ClusterIP
+  clusterIP: None
+  selector:
+    {{- include "infrahub-sync.selectorLabels" (dict "context" . "component" "worker") | nindent 4 }}
+---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: {{ $name }}
   labels:
     {{- include "infrahub-sync.labels" (dict "context" . "component" "worker") | nindent 4 }}
 spec:
   replicas: {{ $component.replicaCount }}
-  # One worker at a time, the only tested value.
-  strategy:
-    type: Recreate
+  serviceName: {{ $name }}
+  # The workers do not depend on each other, so they start together. An upgrade also replaces a
+  # worker that does not start, which `OrderedReady` would wait for.
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: RollingUpdate
   selector:
     matchLabels:
       {{- include "infrahub-sync.selectorLabels" (dict "context" . "component" "worker") | nindent 6 }}
@@ -80,10 +96,24 @@ spec:
         {{- include "infrahub-sync.volumes.scratch" . | nindent 8 }}
         {{- include "infrahub-sync.volumes.ca" . | nindent 8 }}
         {{- include "infrahub-sync.volumes.netrc" . | nindent 8 }}
+        {{- if not $component.adapters.persistence.enabled }}
         - name: adapter-unpack
-          {{- if $component.adapters.persistence.enabled }}
-          persistentVolumeClaim:
-            claimName: {{ include "infrahub-sync.workerAdaptersClaimName" . }}
-          {{- else }}
           emptyDir: {}
-          {{- end }}
+        {{- end }}
+  {{- if $component.adapters.persistence.enabled }}
+  # One claim for each worker pod: the locks on the installed versions do not hold across nodes.
+  volumeClaimTemplates:
+    - metadata:
+        name: adapter-unpack
+        labels:
+          {{- include "infrahub-sync.selectorLabels" (dict "context" . "component" "worker") | nindent 10 }}
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        {{- with $component.adapters.persistence.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $component.adapters.persistence.size | quote }}
+  {{- end }}

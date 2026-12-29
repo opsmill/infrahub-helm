@@ -9,19 +9,26 @@ A Helm chart to deploy Infrahub Sync on Kubernetes
 The chart deploys the same services as the Infrahub Sync `docker-compose.yml`:
 
 - the Sync API, which receives the requests of the `infrahub-sync` command-line client
-- one worker, which executes the runs
-- the Prefect server, which hands the runs to the worker
-- a bootstrap Job, which creates the database schema, the object store bucket, the Prefect work
-  pool and the Prefect deployment, then records the Sync version and the work pool it set up.
+- one worker, which executes the runs. Set `worker.replicaCount` to run several
+- the Prefect server, which hands the runs to the workers
+- a bootstrap Job, which creates the PostgreSQL roles and databases, the database schema, the
+  object store bucket, the Prefect work pool and the Prefect deployment, then records the Sync
+  version and the work pool it set up.
   The Sync API and the worker exit at start until that record matches their version and work
   pool, and Kubernetes restarts them, so they restart a few times before the Job completes
-- a PostgreSQL server, which holds the Sync database and the Prefect database
+- a PostgreSQL server, which holds the Sync database and the Prefect database. The
+  [CloudPirates `postgres` chart](https://github.com/CloudPirates-io/helm-charts/tree/main/charts/postgres)
+  installs it from the official `postgres` image
 - a Silo object store, which holds the artifacts of the runs
 
 The Sync API, the worker, the Prefect server and the bootstrap Job all run the Sync image.
-PostgreSQL and the object store are optional: set `postgresql.enabled: false` to use an existing
-PostgreSQL server, and `objectStore.enabled: false` with `s3.endpointUrl` to use an existing
-S3-compatible object store.
+Infrahub Sync needs a PostgreSQL server and an S3-compatible object store. To use your own instead
+of the bundled ones:
+
+- set `postgresql.enabled: false` and provide the two connection strings of an existing PostgreSQL
+  server
+- set `objectStore.enabled: false` and `s3.endpointUrl` to
+  [use your own object store](#use-your-own-object-store)
 
 The Prefect server is part of Infrahub Sync, and each release runs its own. You cannot run Infrahub
 Sync on the Prefect server of Infrahub: the two would share one Prefect configuration, and a
@@ -71,14 +78,19 @@ The chart refuses to render without credentials. Create a Secret that holds them
 | `INFRAHUB_SYNC_PREFECT_AUTH_STRING` | always | Prefect server, Sync API, worker, bootstrap |
 | `INFRAHUB_SYNC_S3_ACCESS_KEY` | always | Sync API, worker, bootstrap, bundled object store |
 | `INFRAHUB_SYNC_S3_SECRET_KEY` | always | Sync API, worker, bootstrap, bundled object store |
-| `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD` | bundled PostgreSQL | PostgreSQL |
-| `INFRAHUB_SYNC_PRODUCT_PASSWORD` | bundled PostgreSQL | PostgreSQL, Sync API, worker, bootstrap |
-| `INFRAHUB_SYNC_PREFECT_PASSWORD` | bundled PostgreSQL | PostgreSQL, Prefect server |
+| `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD` | bundled PostgreSQL | PostgreSQL, bootstrap |
+| `INFRAHUB_SYNC_PRODUCT_PASSWORD` | bundled PostgreSQL | Sync API, worker, bootstrap |
+| `INFRAHUB_SYNC_PREFECT_PASSWORD` | bundled PostgreSQL | Prefect server, bootstrap |
 | `INFRAHUB_SYNC_DATABASE_URL` | external PostgreSQL | Sync API, worker, bootstrap |
 | `INFRAHUB_SYNC_PREFECT_DATABASE_URL` | external PostgreSQL | Prefect server |
 
 `INFRAHUB_SYNC_PRODUCT_PASSWORD` and `INFRAHUB_SYNC_PREFECT_PASSWORD` are used in connection
 strings, so they must be URL-safe.
+
+With the bundled PostgreSQL, name the Secret in `postgresql.auth.existingSecret` too. The
+PostgreSQL chart cannot read `credentials.existingSecret`, and reads
+`INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD` from the Secret named there. The chart refuses to render
+when the name is missing.
 
 `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` is the password of the `admin` account of the Sync API: at
 least 12 characters. `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` is an API token of that account: at
@@ -124,11 +136,8 @@ every other adapter, such as the NetBox adapter, from a Git repository with
 - The Sync API and the worker install adapter versions into `/var/lib/infrahub-sync-unpack`, a
   directory that allows compiled code. The chart mounts an `emptyDir` volume on disk there, not a
   memory-backed one. The worker also receives `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`. With an
-  `emptyDir` volume, the worker installs the active versions again after each pod restart. Set
-  `worker.adapters.persistence.enabled` to keep them on a volume claim of its own. The claim is
-  `ReadWriteOnce` and every worker pod would mount it, so the chart refuses it with a
-  `worker.replicaCount` above 1. Do not share one `ReadWriteMany` volume between worker pods on
-  several nodes, because the locks on the installed versions do not hold across nodes.
+  `emptyDir` volume, a worker installs the active versions again after each restart. To keep them,
+  set `worker.adapters.persistence.enabled`, as described in [Workers](#workers).
 - The Sync API and the worker read the locked wheels of an adapter from the public package index,
   `https://pypi.org/simple/`. Set `runtime.indexUrl` and `runtime.extraIndexUrls` for another
   index. For an index that needs a password, create a Secret that holds a `netrc` file and name it
@@ -142,6 +151,56 @@ every other adapter, such as the NetBox adapter, from a Git repository with
 The Sync API and the worker need network access to the Git repository of each adapter source and
 to the package indexes. Limit it with a network policy that allows those hosts.
 
+## Workers
+
+`worker.replicaCount` sets the number of workers. They take runs from the same Prefect work pool.
+The workers are the pods of a StatefulSet, so with `worker.adapters.persistence.enabled` each
+worker has a `ReadWriteOnce` volume claim of its own and finds its installed adapter versions there
+after a restart. The claim is named after the pod, for example
+`adapter-unpack-infrahub-sync-worker-0`.
+
+When a node stops responding, Kubernetes does not start its workers on another node until the node
+is back or removed from the cluster, or until you force the deletion of the worker pods. To keep
+taking runs, set `worker.replicaCount` to 2 or more and set a pod anti-affinity rule in
+`worker.affinity`, so that the workers run on different nodes.
+
+Kubernetes refuses to change the volume claims of an installed StatefulSet. To change a value of
+`worker.adapters.persistence` on an installed release, first wait until no run is in progress,
+because this stops the workers. Then delete the StatefulSet and upgrade the release:
+
+```bash
+kubectl -n infrahub-sync delete statefulset infrahub-sync-worker
+helm upgrade infrahub-sync oci://registry.opsmill.io/opsmill/chart/infrahub-sync \
+  --namespace infrahub-sync --reuse-values \
+  --set worker.adapters.persistence.enabled=true
+```
+
+A claim that already exists keeps its size and storage class. Kubernetes also keeps the claims of the
+workers when you uninstall the release or lower `worker.replicaCount`. Delete the claims you no
+longer need.
+
+## Use your own object store
+
+Infrahub Sync stores the plans and the artifacts of the runs in an S3-compatible object store. To
+use one that you already run:
+
+1. Set `objectStore.enabled: false`.
+2. Set `s3.endpointUrl` to its address, and `s3.bucket` and `s3.region`. Set
+   `s3.addressingStyle: virtual` when the store expects the bucket name in the host name.
+3. Put its access key and secret key in `INFRAHUB_SYNC_S3_ACCESS_KEY` and
+   `INFRAHUB_SYNC_S3_SECRET_KEY`. The key must be able to read, write and delete the objects of the
+   bucket. The bootstrap Job creates the bucket when it is missing, so the key needs that
+   permission only when you have not created the bucket.
+
+The store must support conditional writes: it must answer `412 Precondition Failed` to a
+`PutObject` with `If-None-Match: *` when the object exists. Infrahub Sync relies on this so that no
+write replaces a stored artifact. The bootstrap Job checks it, and fails with
+`object-store-unsupported` when the store accepts the second write.
+
+[Garage](https://garagehq.deuxfleurs.fr/) does not support conditional writes yet, so the bootstrap
+Job refuses it. Garage pull request
+[#1649](https://git.deuxfleurs.fr/Deuxfleurs/garage/pulls/1649), open in December 2026, adds them.
+
 ## Install example
 
 ```bash
@@ -150,6 +209,7 @@ kubectl -n infrahub-sync create secret generic infrahub-sync --from-env-file=.en
 helm install infrahub-sync oci://registry.opsmill.io/opsmill/chart/infrahub-sync \
   --namespace infrahub-sync \
   --set credentials.existingSecret=infrahub-sync \
+  --set postgresql.auth.existingSecret=infrahub-sync \
   --set "imagePullSecrets[0].name=opsmill-registry" \
   --wait --wait-for-jobs --timeout 10m
 ```
@@ -168,6 +228,12 @@ kubectl -n infrahub-sync port-forward svc/infrahub-sync-api 8000:8000
 | Name | Email | Url |
 | ---- | ------ | --- |
 | OpsMill |  | <https://github.com/opsmill> |
+
+## Requirements
+
+| Repository | Name | Version |
+|------------|------|---------|
+| oci://registry-1.docker.io/cloudpirates | postgresql(postgres) | 0.24.2 |
 
 ## Values
 
@@ -203,7 +269,7 @@ kubectl -n infrahub-sync port-forward svc/infrahub-sync-api 8000:8000
 | credentials.databaseUrl | string | `""` | `INFRAHUB_SYNC_DATABASE_URL`: the product database connection string. Required with an external PostgreSQL |
 | credentials.encryptionKey | string | `""` | `INFRAHUB_SYNC_ENCRYPTION_KEY`: the key that encrypts the credentials stored in the Sync API, 32 bytes, base64-encoded, given to the Sync API only. Required. Generate one with `python -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"`. Changing it is not supported, and losing it means entering every stored credential again: keep a copy |
 | credentials.existingSecret | string | `""` | Name of an existing Secret that holds the credential keys. When set, the chart creates no Secret and the values below are not read |
-| credentials.postgresAdminPassword | string | `""` | `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD`: the PostgreSQL administrator password. Required with the bundled PostgreSQL |
+| credentials.postgresAdminPassword | string | `""` | `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD`: the administrator password of the bundled PostgreSQL, required with it. The chart stores it in the Secret that `postgresql.auth.existingSecret` names. PostgreSQL applies it only when it creates its volume |
 | credentials.prefectAuthString | string | `""` | `INFRAHUB_SYNC_PREFECT_AUTH_STRING`: the Prefect API credential. Required |
 | credentials.prefectDatabaseUrl | string | `""` | `INFRAHUB_SYNC_PREFECT_DATABASE_URL`: the Prefect database connection string. Required with an external PostgreSQL |
 | credentials.prefectPassword | string | `""` | `INFRAHUB_SYNC_PREFECT_PASSWORD`: the password of the Prefect role. Required with the bundled PostgreSQL. It is used in a connection string, so it must be URL-safe |
@@ -231,7 +297,7 @@ kubectl -n infrahub-sync port-forward svc/infrahub-sync-api 8000:8000
 | image.pullPolicy | string | `"IfNotPresent"` | Image pull policy |
 | image.repository | string | `"registry.opsmill.io/opsmill/infrahub-sync"` | Image repository |
 | image.tag | string | `""` | Image tag, as a string: quote a numeric tag. Empty means the chart's `appVersion` |
-| imagePullSecrets | list | `[]` | Image pull secrets, applied to every pod of the release |
+| imagePullSecrets | list | `[]` | Image pull secrets, applied to every pod of the release except the PostgreSQL pod, which reads `postgresql.image.pullSecrets` |
 | ingress | object | `{"annotations":{},"enabled":false,"extraHosts":[],"extraTls":[],"hostname":"","ingressClassName":"","path":"/","pathType":"Prefix","tls":false}` | Ingress for the Sync API. Mutually exclusive with `gatewayApi` |
 | ingress.annotations | object | `{}` | Annotations to configure on the ingress |
 | ingress.enabled | bool | `false` | Whether to enable Ingress for the Sync API |
@@ -242,12 +308,12 @@ kubectl -n infrahub-sync port-forward svc/infrahub-sync-api 8000:8000
 | ingress.path | string | `"/"` | Path prefix under which the Sync API is exposed |
 | ingress.pathType | string | `"Prefix"` | PathType for the ingress rule |
 | ingress.tls | bool | `false` | Enable TLS for `hostname` using the secret "<fullname>-tls" |
-| initContainers | object | `{"resources":{"limits":{"memory":"128Mi"},"requests":{"cpu":"10m","memory":"64Mi"}}}` | The init containers of the Prefect server and the bootstrap Job: the waits for PostgreSQL, the object store and the Prefect server, and `ensure-databases` |
-| initContainers.resources | object | `{"limits":{"memory":"128Mi"},"requests":{"cpu":"10m","memory":"64Mi"}}` | Resource requests and limits of each init container. A namespace with a ResourceQuota refuses a pod whose containers set none |
+| initContainer | object | `{"resources":{"limits":{"memory":"128Mi"},"requests":{"cpu":"10m","memory":"64Mi"}}}` | The init containers of the Prefect server and the bootstrap Job: the waits for PostgreSQL, the Prefect database, the object store and the Prefect server, and `ensure-databases` |
+| initContainer.resources | object | `{"limits":{"memory":"128Mi"},"requests":{"cpu":"10m","memory":"64Mi"}}` | Resource requests and limits of each init container. A namespace with a ResourceQuota refuses a pod whose containers set none |
 | nameOverride | string | `""` | Override the chart name |
 | objectStore | object | `{"affinity":{},"enabled":true,"image":{"digest":"sha256:2636fc4155d9a7e41ff58cdb65ddd13ba9304e67184e13c25bc5cb34016269d7","repository":"pgsty/silo","tag":"RELEASE.2026-10-18T00-00-00Z"},"nodeSelector":{},"persistence":{"size":"10Gi","storageClass":""},"podAnnotations":{},"podLabels":{},"resources":{},"tolerations":[]}` | The bundled object store (Silo, a maintained build of the MinIO server, AGPLv3) |
 | objectStore.affinity | object | `{}` | Affinity rules |
-| objectStore.enabled | bool | `true` | Deploy the bundled object store. When false, set `s3.endpointUrl` |
+| objectStore.enabled | bool | `true` | Deploy the bundled object store. When false, set `s3.endpointUrl` to an S3-compatible store that refuses a `PutObject` with `If-None-Match: *` when the object exists |
 | objectStore.image | object | `{"digest":"sha256:2636fc4155d9a7e41ff58cdb65ddd13ba9304e67184e13c25bc5cb34016269d7","repository":"pgsty/silo","tag":"RELEASE.2026-10-18T00-00-00Z"}` | Object store image, pinned by digest as in `docker-compose.yml` |
 | objectStore.image.digest | string | `"sha256:2636fc4155d9a7e41ff58cdb65ddd13ba9304e67184e13c25bc5cb34016269d7"` | Image digest |
 | objectStore.image.repository | string | `"pgsty/silo"` | Image repository |
@@ -261,20 +327,25 @@ kubectl -n infrahub-sync port-forward svc/infrahub-sync-api 8000:8000
 | objectStore.resources | object | `{}` | Resource requests and limits |
 | objectStore.tolerations | list | `[]` | Tolerations |
 | podSecurityContext | object | `{"fsGroup":10001,"runAsGroup":10001,"runAsNonRoot":true,"runAsUser":10001,"seccompProfile":{"type":"RuntimeDefault"}}` | Pod security context of the Sync pods |
-| postgresql | object | `{"adminRole":"postgres","affinity":{},"enabled":true,"image":{"digest":"sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685","repository":"postgres","tag":"16-alpine"},"nodeSelector":{},"persistence":{"size":"10Gi","storageClass":""},"podAnnotations":{},"podLabels":{},"prefectDatabase":"prefect","prefectRole":"prefect","productDatabase":"infrahub_sync","productRole":"infrahub_sync","resources":{},"tolerations":[]}` | The bundled PostgreSQL |
-| postgresql.adminRole | string | `"postgres"` | Administrator role |
+| postgresql | object | `{"affinity":{},"auth":{"existingSecret":"{{ .Release.Name }}-postgresql-admin","secretKeys":{"adminPasswordKey":"INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD"},"username":"postgres"},"containerSecurityContext":{"runAsGroup":70,"runAsUser":70},"enabled":true,"global":{"enableServiceLinks":false},"image":{"imagePullPolicy":"IfNotPresent","pullSecrets":[],"registry":"docker.io","repository":"postgres","tag":"16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685"},"nodeSelector":{},"persistence":{"size":"10Gi","storageClass":""},"podAnnotations":{},"podLabels":{},"podSecurityContext":{"fsGroup":70,"fsGroupChangePolicy":"OnRootMismatch","runAsGroup":70,"runAsNonRoot":true,"runAsUser":70,"seccompProfile":{"type":"RuntimeDefault"}},"prefectDatabase":"prefect","prefectRole":"prefect","productDatabase":"infrahub_sync","productRole":"infrahub_sync","resources":{},"tolerations":[]}` | The bundled PostgreSQL, installed by the [CloudPirates `postgres` chart](https://github.com/CloudPirates-io/helm-charts/tree/main/charts/postgres) from the official `postgres` image. Every value of that chart can be set here. The `product` and `prefect` values below belong to this chart: the bootstrap Job creates these roles and databases |
 | postgresql.affinity | object | `{}` | Affinity rules |
+| postgresql.auth.existingSecret | string | `"{{ .Release.Name }}-postgresql-admin"` | Name of the Secret that holds the administrator password, a template. The chart creates the default one from `credentials.postgresAdminPassword`. With `credentials.existingSecret`, set the name of an existing Secret here too, for example the same one |
+| postgresql.auth.secretKeys.adminPasswordKey | string | `"INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD"` | Key of the Secret that holds the administrator password |
+| postgresql.auth.username | string | `"postgres"` | Administrator role |
+| postgresql.containerSecurityContext | object | `{"runAsGroup":70,"runAsUser":70}` | Container security context |
 | postgresql.enabled | bool | `true` | Deploy the bundled PostgreSQL. When false, set `credentials.databaseUrl` and `credentials.prefectDatabaseUrl`, or provide them in `credentials.existingSecret` |
-| postgresql.image | object | `{"digest":"sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685","repository":"postgres","tag":"16-alpine"}` | PostgreSQL image, pinned by digest as in `docker-compose.yml` |
-| postgresql.image.digest | string | `"sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685"` | Image digest |
+| postgresql.global.enableServiceLinks | bool | `false` | Give the PostgreSQL pod the service link variables of the namespace |
+| postgresql.image.imagePullPolicy | string | `"IfNotPresent"` | Image pull policy |
+| postgresql.image.pullSecrets | list | `[]` | Image pull secrets of the PostgreSQL pod, which does not read `imagePullSecrets` |
+| postgresql.image.registry | string | `"docker.io"` | Image registry |
 | postgresql.image.repository | string | `"postgres"` | Image repository |
-| postgresql.image.tag | string | `"16-alpine"` | Image tag, as a string: quote a numeric tag |
+| postgresql.image.tag | string | `"16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685"` | Image tag and digest, the ones of the Infrahub Sync `docker-compose.yml`. A new major version does not read the data of the previous one |
 | postgresql.nodeSelector | object | `{}` | Node selector |
-| postgresql.persistence | object | `{"size":"10Gi","storageClass":""}` | Persistent volume of PostgreSQL |
 | postgresql.persistence.size | string | `"10Gi"` | Size of the volume claim |
 | postgresql.persistence.storageClass | string | `""` | Storage class of the volume claim. Empty means the cluster default |
 | postgresql.podAnnotations | object | `{}` | Pod annotations |
 | postgresql.podLabels | object | `{}` | Pod labels |
+| postgresql.podSecurityContext | object | `{"fsGroup":70,"fsGroupChangePolicy":"OnRootMismatch","runAsGroup":70,"runAsNonRoot":true,"runAsUser":70,"seccompProfile":{"type":"RuntimeDefault"}}` | Pod security context. 70 is the `postgres` user of the Alpine image |
 | postgresql.prefectDatabase | string | `"prefect"` | Prefect database |
 | postgresql.prefectRole | string | `"prefect"` | Role that owns the Prefect database |
 | postgresql.productDatabase | string | `"infrahub_sync"` | Product database |
@@ -321,19 +392,19 @@ kubectl -n infrahub-sync port-forward svc/infrahub-sync-api 8000:8000
 | settings.workPool | string | `"infrahub-sync"` | `INFRAHUB_SYNC_SERVICE_WORK_POOL` and the worker's `--pool` |
 | settings.workerHeartbeatSeconds | int | `10` | `PREFECT_WORKER_HEARTBEAT_SECONDS` |
 | settings.workerQuerySeconds | int | `10` | `PREFECT_WORKER_QUERY_SECONDS` |
-| waitTimeoutSeconds | int | `600` | How long the init containers of the Prefect server and the bootstrap Job wait for PostgreSQL, the object store and the Prefect server before they fail, in seconds |
-| worker | object | `{"adapters":{"persistence":{"enabled":false,"size":"5Gi","storageClass":""}},"affinity":{},"apiUrl":"","extraEnv":[],"nodeSelector":{},"podAnnotations":{},"podLabels":{},"replicaCount":1,"resources":{},"tolerations":[]}` | The worker |
-| worker.adapters | object | `{"persistence":{"enabled":false,"size":"5Gi","storageClass":""}}` | The volume of the adapter versions that the worker installs, mounted at `/var/lib/infrahub-sync-unpack` without `noexec`, which `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` names. The worker loads compiled code from it. Give each worker pod its own volume: the locks on the installed versions do not hold across nodes |
-| worker.adapters.persistence.enabled | bool | `false` | Keep the installed versions on a volume claim, so a restarted pod finds them. When false, the volume is an `emptyDir` and the worker installs the versions again after each restart. Requires `worker.replicaCount` 1: the claim is `ReadWriteOnce`, and every worker pod would mount it |
-| worker.adapters.persistence.size | string | `"5Gi"` | Size of the volume claim. One installed version is limited to 256 MiB by default |
-| worker.adapters.persistence.storageClass | string | `""` | Storage class of the volume claim. Empty means the cluster default |
+| waitTimeoutSeconds | int | `600` | How long the init containers of the Prefect server and the bootstrap Job wait for PostgreSQL, the Prefect database, the object store and the Prefect server before they fail, in seconds |
+| worker | object | `{"adapters":{"persistence":{"enabled":false,"size":"5Gi","storageClass":""}},"affinity":{},"apiUrl":"","extraEnv":[],"nodeSelector":{},"podAnnotations":{},"podLabels":{},"replicaCount":1,"resources":{},"tolerations":[]}` | The workers, the pods of a StatefulSet |
+| worker.adapters | object | `{"persistence":{"enabled":false,"size":"5Gi","storageClass":""}}` | The volume of the adapter versions that a worker installs, mounted at `/var/lib/infrahub-sync-unpack` without `noexec`, which `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` names. The worker loads compiled code from it. Each worker has its own volume, because the locks on the installed versions do not hold across nodes |
+| worker.adapters.persistence.enabled | bool | `false` | Keep the installed versions of each worker on a volume claim of its own, so a restarted worker finds them. When false, the volume is an `emptyDir` and the worker installs the versions again after each restart. Kubernetes refuses to change this value, `size` or `storageClass` on an installed release: delete the worker StatefulSet, then upgrade |
+| worker.adapters.persistence.size | string | `"5Gi"` | Size of each volume claim. One installed version is limited to 256 MiB by default |
+| worker.adapters.persistence.storageClass | string | `""` | Storage class of the volume claims. Empty means the cluster default |
 | worker.affinity | object | `{}` | Affinity rules |
 | worker.apiUrl | string | `""` | `INFRAHUB_SYNC_API_URL`: the address at which the worker reaches the Sync API to read the values of stored credentials. Empty means the Sync API Service of the release, `http://<fullname>-api:<api.service.port>`, which is plain HTTP inside the cluster: the worker token and the credential values cross the pod network unencrypted. The worker also accepts an `https://` address, such as one served by a TLS proxy in front of the Sync API, and trusts the certificates of `caCertificates` |
 | worker.extraEnv | list | `[]` | Additional environment variables (a list of `env` entries) |
 | worker.nodeSelector | object | `{}` | Node selector |
 | worker.podAnnotations | object | `{}` | Pod annotations |
 | worker.podLabels | object | `{}` | Pod labels |
-| worker.replicaCount | int | `1` | Number of replicas. One is the only tested value |
+| worker.replicaCount | int | `1` | Number of workers. Each worker takes runs from the same work pool |
 | worker.resources | object | `{}` | Resource requests and limits |
 | worker.tolerations | list | `[]` | Tolerations |
 

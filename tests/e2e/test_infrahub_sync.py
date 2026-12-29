@@ -16,8 +16,12 @@ After the install and after the upgrades, the test also checks `/api/health`, an
 API and the worker can write and execute a file in `/var/lib/infrahub-sync-unpack`, where they
 install adapter versions: a volume mounted `noexec` there refuses every adapter with compiled
 code. It installs the NetBox adapter from the public repository opsmill/infrahub-sync-adapters and
-waits until a worker reports it ready. A last upgrade turns on `worker.adapters.persistence`,
-and the test checks that a file in the volume claim survives a restart of the worker pod.
+waits until a worker reports it ready.
+
+A last upgrade runs two workers, each with a volume claim of its own. Kubernetes refuses to change
+the claim template of a StatefulSet, so the test first checks that refusal, then deletes the worker
+StatefulSet and upgrades, as the chart's README describes. Both new workers must be live and hold
+the adapter in their own claim, and that install must survive a restart of both.
 
 Without the hold, an image without the start check also passed: the bootstrap finished before
 that image's Sync API became ready. The record is compared instead of the Job's
@@ -84,9 +88,9 @@ def wait_for_rollout(release: dict) -> None:
     `Available` alone is already true for the pods of the previous revision, so the
     rollout status is what shows that the new pods are ready.
     """
-    for component in ("api", "worker"):
+    for kind, component in (("deployment", "api"), ("statefulset", "worker")):
         kubectl(
-            release, "rollout", "status", f"deployment/{release['fullname']}-{component}",
+            release, "rollout", "status", f"{kind}/{release['fullname']}-{component}",
             f"--timeout={WAIT}",
         )
 
@@ -283,8 +287,29 @@ async def wait_for_refusal(release: dict, held_job: str) -> tuple[str, str]:
     )
 
 
-async def check_sync_api(release: dict) -> None:
-    """Check `/api/version`, `/api/me` with the API token, and `/api/health` with a live worker."""
+def live_worker_names(health: httpx.Response, since: datetime | None) -> set[str]:
+    """Return the live workers of a health report, only those with a heartbeat after `since`.
+
+    Each worker process registers under a new random name, and a replaced worker counts as live
+    until its last heartbeat is 30 seconds old.
+    """
+    if health.status_code != 200:
+        return set()
+    return {
+        worker["name"]
+        for worker in health.json()["workers"]["items"]
+        if worker["state"] == "live"
+        and (since is None or parse_time(worker["last_heartbeat"]) > since)
+    }
+
+
+async def check_sync_api(
+    release: dict, workers: int = 1, since: datetime | None = None
+) -> None:
+    """Check `/api/version`, `/api/me` with the API token, and `/api/health` with live workers.
+
+    `since` counts only the workers that sent a heartbeat after that time.
+    """
     async with portforward_service(
         release["kubeconfig_path"], release["namespace"], 8000,
         name=f"{release['fullname']}-api", ready_path="/api/version",
@@ -308,13 +333,13 @@ async def check_sync_api(release: dict) -> None:
         # wait is longer than that cap.
         deadline = time.monotonic() + WORKER_STATUS_SECONDS
         health = await client.get("/api/health")
-        while health.status_code != 200 and time.monotonic() < deadline:
+        while time.monotonic() < deadline and len(live_worker_names(health, since)) < workers:
             await asyncio.sleep(5)
             health = await client.get("/api/health")
         assert health.status_code == 200, health.text
         report = health.json()
         assert report["status"] == "healthy", report
-        assert report["workers"]["live_workers"] >= 1, report
+        assert len(live_worker_names(health, since)) >= workers, report
 
 
 ADAPTER_DIRECTORY = "/var/lib/infrahub-sync-unpack"
@@ -332,8 +357,8 @@ EXEC_CHECK = (
 )
 
 
-def live_pod(release: dict, component: str) -> dict:
-    """Return the one running pod of this component that is not being deleted."""
+def live_pods(release: dict, component: str) -> list[dict]:
+    """Return the running pods of this component that are not being deleted, by name."""
     pods = [
         pod for pod in json.loads(kubectl(
             release, "get", "pods", "-l", f"app.kubernetes.io/component={component}", "-o",
@@ -341,20 +366,30 @@ def live_pod(release: dict, component: str) -> dict:
         ))["items"]
         if not pod["metadata"].get("deletionTimestamp") and pod["status"]["phase"] == "Running"
     ]
+    return sorted(pods, key=lambda pod: pod["metadata"]["name"])
+
+
+def live_pod(release: dict, component: str) -> dict:
+    """Return the one running pod of this component that is not being deleted."""
+    pods = live_pods(release, component)
     assert len(pods) == 1, [pod["metadata"]["name"] for pod in pods]
     return pods[0]
 
 
+def run_python(release: dict, pod: str, container: str, code: str) -> str:
+    """Run Python code in a container and return its output."""
+    return kubectl(
+        release, "exec", pod, "-c", container, "--", "python", "-I", "-c", code
+    ).strip()
+
+
 def check_adapter_directories(release: dict) -> None:
-    """Check that the Sync API and the worker can write and execute in the adapter directory."""
+    """Check that the Sync API and each worker can write and execute in the adapter directory."""
     for component in ("api", "worker"):
-        pod = live_pod(release, component)
-        output = kubectl(
-            release, "exec", pod["metadata"]["name"], "-c", component, "--",
-            "python", "-I", "-c", EXEC_CHECK,
-        )
-        assert output.strip() == "exec-ok", (component, output)
-    worker = live_pod(release, "worker")
+        for pod in live_pods(release, component):
+            output = run_python(release, pod["metadata"]["name"], component, EXEC_CHECK)
+            assert output == "exec-ok", (pod["metadata"]["name"], output)
+    worker = live_pods(release, "worker")[0]
     env = {
         entry["name"]: entry.get("value")
         for container in worker["spec"]["containers"]
@@ -374,8 +409,8 @@ ADAPTER_PROJECT = "adapters/netbox"
 ADAPTER_READY_SECONDS = 300
 
 
-async def install_adapter(release: dict) -> str:
-    """Record the adapter source, install the adapter from it, and return the installed version."""
+async def install_adapter(release: dict) -> dict:
+    """Record the adapter source, install the adapter from it, and return the installed adapter."""
     headers = {"Authorization": f"Bearer {release['token']}"}
     async with portforward_service(
         release["kubeconfig_path"], release["namespace"], 8000,
@@ -402,7 +437,7 @@ async def install_adapter(release: dict) -> str:
         answer = install.json()
         assert answer["adapter"]["name"] == ADAPTER, answer
         print(f"installed {ADAPTER_REFERENCE}: HTTP {install.status_code}, {answer['adapter']}")
-        return answer["adapter"]["version"]
+        return answer["adapter"]
 
 
 async def wait_for_adapter_ready(release: dict, version: str) -> None:
@@ -426,25 +461,50 @@ async def wait_for_adapter_ready(release: dict, version: str) -> None:
         raise AssertionError(f"no worker reports {ADAPTER} {version} ready: {adapters}")
 
 
-def restart_worker(release: dict) -> None:
-    """Delete the worker pod and wait until its replacement runs."""
-    previous = live_pod(release, "worker")["metadata"]["name"]
-    kubectl(release, "delete", "pod", previous, "--wait=true")
-    deadline = time.monotonic() + 300
+def wait_for_installed_adapter(release: dict, sha256: str) -> dict[str, str]:
+    """Wait until each worker pod holds the adapter version, and return when each installed it.
+
+    `/api/health` also counts the workers that were replaced, so this reads the pods themselves.
+    A worker writes the manifest last, so its modification time is the time of the install.
+    """
+    code = (
+        "import pathlib\n"
+        f"found = list(pathlib.Path({ADAPTER_DIRECTORY!r}).rglob({sha256 + '.manifest.json'!r}))\n"
+        f"found = [m for m in found if m.with_name({sha256!r}).is_dir()]\n"
+        "print(found[0].stat().st_mtime_ns if found else '')"
+    )
+    deadline = time.monotonic() + ADAPTER_READY_SECONDS
+    installed = {}
     while time.monotonic() < deadline:
-        try:
-            if live_pod(release, "worker")["metadata"]["name"] != previous:
-                return
-        except AssertionError:
-            pass
+        installed = {
+            pod["metadata"]["name"]: run_python(release, pod["metadata"]["name"], "worker", code)
+            for pod in live_pods(release, "worker")
+        }
+        if installed and all(installed.values()):
+            return installed
+        time.sleep(5)
+    raise AssertionError(f"a worker pod does not hold {ADAPTER} {sha256}: {installed}")
+
+
+def restart_workers(release: dict) -> None:
+    """Delete the worker pods and wait until a new pod runs under each of their names."""
+    previous = {pod["metadata"]["name"]: pod["metadata"]["uid"]
+                for pod in live_pods(release, "worker")}
+    kubectl(release, "delete", "pod", *previous, "--wait=true")
+    deadline = time.monotonic() + 300
+    current = {}
+    while time.monotonic() < deadline:
+        current = {pod["metadata"]["name"]: pod["metadata"]["uid"]
+                   for pod in live_pods(release, "worker")}
+        if set(current) == set(previous) and not set(current.values()) & set(previous.values()):
+            return
         time.sleep(3)
-    raise AssertionError(f"no worker pod replaced {previous}")
+    raise AssertionError(f"the worker pods {previous} were not replaced: {current}")
 
 
-def worker_adapter_volume(release: dict) -> dict:
-    """Return the `adapter-unpack` volume of the current worker pod."""
-    worker = live_pod(release, "worker")
-    return next(v for v in worker["spec"]["volumes"] if v["name"] == "adapter-unpack")
+def adapter_volume(pod: dict) -> dict:
+    """Return the `adapter-unpack` volume of a worker pod."""
+    return next(v for v in pod["spec"]["volumes"] if v["name"] == "adapter-unpack")
 
 
 async def test_sync_installs_and_upgrades(infrahub_sync_k8s):
@@ -457,10 +517,10 @@ async def test_sync_installs_and_upgrades(infrahub_sync_k8s):
     wait_for_job(release, first_job)
     await check_sync_api(release)
     check_adapter_directories(release)
-    assert "emptyDir" in worker_adapter_volume(release)
+    assert "emptyDir" in adapter_volume(live_pod(release, "worker"))
     # An adapter install from Git, and the worker's install of that version into its directory.
-    adapter_version = await install_adapter(release)
-    await wait_for_adapter_ready(release, adapter_version)
+    adapter = await install_adapter(release)
+    await wait_for_adapter_ready(release, adapter["version"])
 
     # Upgrade with settings the bootstrap reads: the Job gets a new name (RR-34). The work pool
     # is part of the bootstrap record, so the record no longer matches the new pods (FR-007b).
@@ -501,30 +561,41 @@ async def test_sync_installs_and_upgrades(infrahub_sync_k8s):
 
     await check_sync_api(release)
 
-    # Keep the worker's installed adapter versions on a volume claim. The bootstrap reads none
-    # of the worker values, so no new Job runs; the worker pod is replaced.
-    claim = f"{release['fullname']}-worker-adapters"
-    helm_upgrade(release, "worker.adapters.persistence.enabled=true")
-    kubectl(
-        release, "wait", "--for=jsonpath={.status.phase}=Bound", f"pvc/{claim}",
-        f"--timeout={WAIT}",
-    )
+    # Two workers, each with a volume claim of its own. Kubernetes refuses to add a claim template
+    # to a StatefulSet, so the documented procedure deletes the StatefulSet before the upgrade.
+    # The bootstrap reads none of the worker values, so no new Job runs.
+    changes = ("worker.adapters.persistence.enabled=true", "worker.replicaCount=2")
+    with pytest.raises(subprocess.CalledProcessError):
+        helm_upgrade(release, *changes)
+    worker = f"{release['fullname']}-worker"
+    kubectl(release, "delete", "statefulset", worker, "--wait=true")
+    helm_upgrade(release, *changes)
     wait_for_rollout(release)
     assert bootstrap_jobs(release) == [new_job]
-    assert worker_adapter_volume(release) == {
-        "name": "adapter-unpack", "persistentVolumeClaim": {"claimName": claim},
+    workers = live_pods(release, "worker")
+    assert {pod["metadata"]["name"]: adapter_volume(pod) for pod in workers} == {
+        name: {
+            "name": "adapter-unpack",
+            "persistentVolumeClaim": {"claimName": f"adapter-unpack-{name}"},
+        }
+        for name in (f"{worker}-0", f"{worker}-1")
     }
     check_adapter_directories(release)
-    await check_sync_api(release)
-    # The new worker installs the active version into the claim. A file written there survives a
-    # restart of the worker pod, so the replacement finds the installed versions.
-    await wait_for_adapter_ready(release, adapter_version)
+    started = max(
+        parse_time(status["state"]["running"]["startedAt"])
+        for pod in workers for status in pod["status"]["containerStatuses"]
+    )
+    await check_sync_api(release, workers=2, since=started)
+    # Each worker installs the active version into its own claim, and finds that same install, not
+    # a new one, after a restart of both workers. So does a file that names the pod.
+    installed = wait_for_installed_adapter(release, adapter["sha256"])
+    assert len(installed) == 2, installed
     marker = f"{ADAPTER_DIRECTORY}/e2e-persistence-marker"
-    kubectl(release, "exec", live_pod(release, "worker")["metadata"]["name"], "-c", "worker", "--",
-            "python", "-I", "-c", f"open({marker!r}, 'w').write('kept')")
-    restart_worker(release)
-    kept = kubectl(release, "exec", live_pod(release, "worker")["metadata"]["name"], "-c",
-                   "worker", "--", "python", "-I", "-c", f"print(open({marker!r}).read())")
-    assert kept.strip() == "kept", kept
-    print(f"the worker claim kept {marker} across a restart of the worker pod")
-    await wait_for_adapter_ready(release, adapter_version)
+    for name in installed:
+        run_python(release, name, "worker", f"open({marker!r}, 'x').write({name!r})")
+    restart_workers(release)
+    for name in installed:
+        kept = run_python(release, name, "worker", f"print(open({marker!r}).read())")
+        assert kept == name, (name, kept)
+    assert wait_for_installed_adapter(release, adapter["sha256"]) == installed
+    print(f"both workers kept their install of {ADAPTER} across a restart: {installed}")

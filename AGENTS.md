@@ -16,7 +16,8 @@ Each chart lives in `charts/<name>/`:
 - `infrahub-backup`, `infrahub-observability`, `infrahub-mcp`: optional charts that the `infrahub`
   chart installs when `<name>.enabled` is set.
 - `infrahub-sync`: a standalone chart that deploys Infrahub Sync. No other chart depends on it, and
-  it depends on no other chart of this repository.
+  it depends on no other chart of this repository. It installs PostgreSQL from the CloudPirates
+  `postgres` chart, under the alias `postgresql`.
 
 The charts depend on each other through the registry, not through local paths: `infrahub` pins a
 version of `infrahub-backup`, `infrahub-observability` and `infrahub-mcp`, and

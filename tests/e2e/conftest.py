@@ -1218,6 +1218,7 @@ async def infrahub_sync_k8s(
 
     sets = {
         "credentials.existingSecret": SYNC_CREDENTIALS_SECRET,
+        "postgresql.auth.existingSecret": SYNC_CREDENTIALS_SECRET,
         "image.repository": repository,
         "image.tag": tag,
         "image.pullPolicy": "IfNotPresent",
@@ -1245,6 +1246,7 @@ async def infrahub_sync_k8s(
         namespace=namespace,
         kubeconfig=kubeconfig,
         sets=sets,
+        dependency_update=True,
     )
 
     yield {

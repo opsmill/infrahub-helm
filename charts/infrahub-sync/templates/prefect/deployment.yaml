@@ -37,7 +37,7 @@ spec:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       {{- if .Values.postgresql.enabled }}
       initContainers:
-        {{- include "infrahub-sync.initContainer.waitForPostgresql" . | nindent 8 }}
+        {{- include "infrahub-sync.initContainer.waitForPrefectDatabase" . | nindent 8 }}
       {{- end }}
       containers:
         - name: prefect-server
@@ -62,7 +62,7 @@ spec:
             {{- if .Values.postgresql.enabled }}
             {{- include "infrahub-sync.env.secretRef" (dict "context" . "name" "INFRAHUB_SYNC_PREFECT_PASSWORD" "key" "INFRAHUB_SYNC_PREFECT_PASSWORD") | nindent 12 }}
             - name: PREFECT_SERVER_DATABASE_CONNECTION_URL
-              value: {{ printf "postgresql+asyncpg://%s:$(INFRAHUB_SYNC_PREFECT_PASSWORD)@%s:5432/%s" .Values.postgresql.prefectRole (include "infrahub-sync.componentName" (dict "context" . "component" "postgresql")) .Values.postgresql.prefectDatabase | quote }}
+              value: {{ printf "postgresql+asyncpg://%s:$(INFRAHUB_SYNC_PREFECT_PASSWORD)@%s/%s" .Values.postgresql.prefectRole (include "infrahub-sync.postgresql.address" .) .Values.postgresql.prefectDatabase | quote }}
             {{- else }}
             {{- include "infrahub-sync.env.secretRef" (dict "context" . "name" "PREFECT_SERVER_DATABASE_CONNECTION_URL" "key" "INFRAHUB_SYNC_PREFECT_DATABASE_URL") | nindent 12 }}
             {{- end }}

@@ -15,13 +15,17 @@ Kubernetes then names a missing key in the status of the pod that needs it.
 {{- $_ = required "credentials.s3AccessKey is required when credentials.existingSecret is empty" $credentials.s3AccessKey }}
 {{- $_ = required "credentials.s3SecretKey is required when credentials.existingSecret is empty" $credentials.s3SecretKey }}
 {{- if .Values.postgresql.enabled }}
+{{- if include "infrahub-sync.postgresql.usesDefaultAdminSecret" . }}
 {{- $_ = required "credentials.postgresAdminPassword is required when postgresql.enabled is true and credentials.existingSecret is empty" $credentials.postgresAdminPassword }}
+{{- end }}
 {{- $_ = required "credentials.productPassword is required when postgresql.enabled is true and credentials.existingSecret is empty" $credentials.productPassword }}
 {{- $_ = required "credentials.prefectPassword is required when postgresql.enabled is true and credentials.existingSecret is empty" $credentials.prefectPassword }}
 {{- else }}
 {{- $_ = required "credentials.databaseUrl is required when postgresql.enabled is false and credentials.existingSecret is empty" $credentials.databaseUrl }}
 {{- $_ = required "credentials.prefectDatabaseUrl is required when postgresql.enabled is false and credentials.existingSecret is empty" $credentials.prefectDatabaseUrl }}
 {{- end }}
+{{- else if include "infrahub-sync.postgresql.usesDefaultAdminSecret" . }}
+{{- fail (printf "postgresql.auth.existingSecret must name the Secret that holds the PostgreSQL administrator password when credentials.existingSecret is set and postgresql.enabled is true. When that Secret holds the key INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD, set postgresql.auth.existingSecret to %q too" $credentials.existingSecret) }}
 {{- end }}
 {{- /*
 Values that the chart renders as text. Helm reads an unquoted number as a floating-point
@@ -90,9 +94,6 @@ of the base64 alphabet followed by one `=`.
 {{- if not (and (regexMatch "^[0-9]+$" (toString .)) (ge (int .) 60)) }}
 {{- fail "settings.sessionIdleSeconds must be a whole number of at least 60, or empty for the Sync API's default of 28800" }}
 {{- end }}
-{{- end }}
-{{- if and .Values.worker.adapters.persistence.enabled (gt (int .Values.worker.replicaCount) 1) }}
-{{- fail "worker.adapters.persistence.enabled requires worker.replicaCount 1: every worker pod would mount the same ReadWriteOnce claim, which attaches to one node only, so a worker on another node would not start. Leave worker.adapters.persistence.enabled false to give each worker pod its own volume" }}
 {{- end }}
 {{- if and .Values.objectStore.enabled .Values.s3.endpointUrl }}
 {{- fail "s3.endpointUrl must be empty when objectStore.enabled is true: the bundled object store is the endpoint. Set objectStore.enabled to false to use another S3-compatible store" }}
