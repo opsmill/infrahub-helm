@@ -77,6 +77,15 @@ The chart's helpers default to `global.infrahubReleaseName: infrahub` and
 the current namespace, so no overrides are needed when both releases live in
 the `infrahub` namespace and the infrahub release is named `infrahub`.
 
+The chart reads the task manager at the Service `infrahub-task-manager`, the
+name that the infrahub chart uses from version 5.0.0. If `version` in
+`charts/infrahub/Chart.yaml` is lower, the Service is `prefect-server`, so add
+this option to the install command:
+
+```sh
+    --set prefectExporter.prefectApiUrl=http://prefect-server:4200/api
+```
+
 If you used a different release name for infrahub, override it:
 
 ```sh
