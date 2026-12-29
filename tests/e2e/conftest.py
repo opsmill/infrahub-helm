@@ -1178,8 +1178,8 @@ async def infrahub_sync_k8s(
 
     `infrahub_sync_image` comes first in the arguments, so an image that cannot be
     resolved skips the test before the vcluster is created. The credentials Secret is
-    created before the install and named by ``credentials.existingSecret``, as an operator
-    does. The fixture waits for the workloads to be ready; the test waits for the
+    created before the install and named by ``global.infrahubSync.existingSecret``, as an
+    operator does. The fixture waits for the workloads to be ready; the test waits for the
     bootstrap Job itself.
     """
     kubeconfig = vcluster["kubeconfig_path"]
@@ -1217,11 +1217,13 @@ async def infrahub_sync_k8s(
     })
 
     sets = {
-        "credentials.existingSecret": SYNC_CREDENTIALS_SECRET,
-        "postgresql.auth.existingSecret": SYNC_CREDENTIALS_SECRET,
+        "global.infrahubSync.existingSecret": SYNC_CREDENTIALS_SECRET,
         "image.repository": repository,
         "image.tag": tag,
         "image.pullPolicy": "IfNotPresent",
+        # The Prefect server runs the Sync image, which its chart names in its own values.
+        "prefect-server.global.prefect.image.repository": repository,
+        "prefect-server.global.prefect.image.prefectTag": tag,
     }
     registry_credentials = infrahub_sync_image["credentials"]
     if registry_credentials:
@@ -1239,6 +1241,7 @@ async def infrahub_sync_k8s(
             },
         })
         sets["imagePullSecrets[0].name"] = SYNC_PULL_SECRET
+        sets["prefect-server.global.prefect.image.pullSecrets[0]"] = SYNC_PULL_SECRET
 
     helm_install(
         release=SYNC_RELEASE,

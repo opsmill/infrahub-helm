@@ -9,7 +9,9 @@ The chart deploys the same services as the Infrahub Sync `docker-compose.yml`:
 
 - the Sync API, which receives the requests of the `infrahub-sync` command-line client
 - one worker, which executes the runs. Set `worker.replicaCount` to run several
-- the Prefect server, which hands the runs to the workers
+- the Prefect server, which hands the runs to the workers. The
+  [`prefect-server` chart of Prefect](https://github.com/PrefectHQ/prefect-helm/tree/main/charts/prefect-server)
+  installs it
 - a bootstrap Job, which creates the PostgreSQL roles and databases, the database schema, the
   object store bucket, the Prefect work pool and the Prefect deployment, then records the Sync
   version and the work pool it set up.
@@ -24,8 +26,8 @@ The Sync API, the worker, the Prefect server and the bootstrap Job all run the S
 Infrahub Sync needs a PostgreSQL server and an S3-compatible object store. To use your own instead
 of the bundled ones:
 
-- set `postgresql.enabled: false` and provide the two connection strings of an existing PostgreSQL
-  server
+- set `postgresql.enabled: false` and
+  [use your own PostgreSQL server](#use-your-own-postgresql-server)
 - set `objectStore.enabled: false` and `s3.endpointUrl` to
   [use your own object store](#use-your-own-object-store)
 
@@ -33,6 +35,9 @@ The Prefect server is part of Infrahub Sync, and each release runs its own. You 
 Sync on the Prefect server of Infrahub: the two would share one Prefect configuration, and a
 Prefect upgrade of one would depend on the other
 ([infrahub-sync ADR 0019](https://github.com/opsmill/infrahub-sync/blob/3.0.0a8/dev/adr/0019-prefect-is-an-internal-component-of-sync.md)).
+
+With the bundled PostgreSQL, the Prefect server exits at start until the bootstrap Job has created its
+role and its database, and Kubernetes restarts it.
 
 For the full procedure, read the
 [Kubernetes deployment](https://docs.infrahub.app/sync/kubernetes-deployment) page of the
@@ -52,7 +57,8 @@ stored credentials and adapters installed from Git. The chart starts every Sync 
 ## Access to the Sync image
 
 Before Infrahub Sync 3.0.0, the registry serves the Sync image only to invited testers. Create an
-image pull Secret with the registry login you received, and name it in `imagePullSecrets`:
+image pull Secret with the registry login you received. Name it in `imagePullSecrets`, and in
+`prefect-server.global.prefect.image.pullSecrets` for the Prefect server:
 
 ```bash
 kubectl create namespace infrahub-sync
@@ -65,8 +71,9 @@ kubectl -n infrahub-sync create secret docker-registry opsmill-registry \
 ## The credentials Secret
 
 The chart refuses to render without credentials. Create a Secret that holds them, and name it in
-`credentials.existingSecret`. Each key is the variable name of the Compose `.env` file, so
-`kubectl create secret generic <name> --from-env-file=.env` creates the Secret from that file.
+`global.infrahubSync.existingSecret`. Each key is the variable name of the Compose `.env` file, so
+`kubectl create secret generic <name> --from-env-file=.env` creates the Secret from that file. The
+PostgreSQL server and the Prefect server read their credentials from the same Secret.
 
 | Key | Required | Read by |
 | --- | --- | --- |
@@ -83,13 +90,10 @@ The chart refuses to render without credentials. Create a Secret that holds them
 | `INFRAHUB_SYNC_DATABASE_URL` | external PostgreSQL | Sync API, worker, bootstrap |
 | `INFRAHUB_SYNC_PREFECT_DATABASE_URL` | external PostgreSQL | Prefect server |
 
-`INFRAHUB_SYNC_PRODUCT_PASSWORD` and `INFRAHUB_SYNC_PREFECT_PASSWORD` are used in connection
-strings, so they must be URL-safe.
+`INFRAHUB_SYNC_PRODUCT_PASSWORD` is used in a connection string, so it must be URL-safe.
 
-With the bundled PostgreSQL, name the Secret in `postgresql.auth.existingSecret` too. The
-PostgreSQL chart cannot read `credentials.existingSecret`, and reads
-`INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD` from the Secret named there. The chart refuses to render
-when the name is missing.
+To read the PostgreSQL administrator password from another Secret, name that Secret in
+`postgresql.auth.existingSecret` and its key in `postgresql.auth.secretKeys.adminPasswordKey`.
 
 `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` is the password of the `admin` account of the Sync API: at
 least 12 characters. `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` is an API token of that account: at
@@ -97,7 +101,7 @@ least 16 characters, not starting with `ifs_pat_` or `ifs_ses_`. Without it, the
 has no token. The Sync API applies both at each start: to change the `admin` password or token,
 change the Secret and restart the Sync API, for example with
 `kubectl -n infrahub-sync rollout restart deployment/infrahub-sync-api`. The chart cannot read an
-existing Secret at render time, so with `credentials.existingSecret` the Sync API checks these
+existing Secret at render time, so with `global.infrahubSync.existingSecret` the Sync API checks these
 rules at start and does not start when a value breaks them. To use the CLI, set
 `INFRAHUB_SYNC_API_TOKEN` to the `admin` token or to a token that an account created.
 
@@ -123,7 +127,7 @@ the `worker` account.
   accepts an `https://` address and trusts the certificates of `caCertificates`.
 
 The chart checks the key and the worker token at render time when it creates the Secret. With
-`credentials.existingSecret`, the Sync API checks them at start and does not start when a value
+`global.infrahubSync.existingSecret`, the Sync API checks them at start and does not start when a value
 breaks a rule; its message names the variable.
 
 ## Adapters
@@ -200,6 +204,50 @@ write replaces a stored artifact. The bootstrap Job checks it, and fails with
 Job refuses it. Garage pull request
 [#1649](https://git.deuxfleurs.fr/Deuxfleurs/garage/pulls/1649), open in December 2026, adds them.
 
+## Use your own PostgreSQL server
+
+Create two roles, each with a database of its own: one for Infrahub Sync, one for its Prefect server.
+Put the two connection strings in the credentials Secret, under `INFRAHUB_SYNC_DATABASE_URL`
+(`postgresql://...`) and `INFRAHUB_SYNC_PREFECT_DATABASE_URL` (`postgresql+asyncpg://...`), and set:
+
+```yaml
+global:
+  infrahubSync:
+    existingSecret: infrahub-sync
+postgresql:
+  enabled: false
+prefect-server:
+  externalDatabase:
+    connectionString: ""
+    existingSecret: infrahub-sync
+    connectionStringSecretKey: INFRAHUB_SYNC_PREFECT_DATABASE_URL
+```
+
+When the chart creates the Secret from the `credentials` values, set
+`prefect-server.externalDatabase.existingSecret` to `<release>-credentials`.
+
+## Values of the Prefect server
+
+Set the values of the `prefect-server` chart of Prefect under `prefect-server`. That chart cannot read
+the other values of this chart, so some settings are in two places:
+
+- **Sync image.** When you set `image.repository` or `image.tag`, set
+  `prefect-server.global.prefect.image.repository` and
+  `prefect-server.global.prefect.image.prefectTag` to the same repository and tag. The chart refuses
+  to render when the two images differ.
+- **Address of the bundled PostgreSQL.** When you change the name or the port of its Service, change
+  `PGHOST` or `PGPORT` in `prefect-server.global.prefect.env`. Helm replaces a list as a whole, so copy
+  the other entries of the default list too. The chart refuses to render when the address differs.
+- **Environment variables.** Add yours to `prefect-server.server.env`, which leaves the default list of
+  `prefect-server.global.prefect.env` in place.
+
+A `helm upgrade` that changes `credentials.prefectAuthString` or `credentials.prefectPassword` does not
+restart the Prefect server. Restart it yourself:
+
+```bash
+kubectl -n infrahub-sync rollout restart deployment/infrahub-sync-prefect-server
+```
+
 ## Install example
 
 ```bash
@@ -207,9 +255,9 @@ kubectl -n infrahub-sync create secret generic infrahub-sync --from-env-file=.en
 
 helm install infrahub-sync oci://registry.opsmill.io/opsmill/chart/infrahub-sync \
   --namespace infrahub-sync \
-  --set credentials.existingSecret=infrahub-sync \
-  --set postgresql.auth.existingSecret=infrahub-sync \
+  --set global.infrahubSync.existingSecret=infrahub-sync \
   --set "imagePullSecrets[0].name=opsmill-registry" \
+  --set "prefect-server.global.prefect.image.pullSecrets[0]=opsmill-registry" \
   --wait --wait-for-jobs --timeout 10m
 ```
 

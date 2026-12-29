@@ -126,14 +126,12 @@ Argument: an image block, for example .Values.objectStore.image
 {{- end }}
 
 {{/*
-Name of the Secret that holds the credentials: the existing Secret, or "<fullname>".
+Name of the Secret that holds the credentials: the existing Secret, or "<release>-credentials". It
+reads only `global` and the release, which the dependencies can read too: the values of the
+`postgresql` and `prefect-server` dependencies call this helper.
 */}}
 {{- define "infrahub-sync.secretName" -}}
-{{- if .Values.credentials.existingSecret }}
-{{- .Values.credentials.existingSecret }}
-{{- else }}
-{{- include "infrahub-sync.fullname" . }}
-{{- end }}
+{{- .Values.global.infrahubSync.existingSecret | default (printf "%s-credentials" .Release.Name) }}
 {{- end }}
 
 {{/*
@@ -170,25 +168,11 @@ value applies to every client too. Use them only when `postgresql.enabled` is tr
 {{- end }}
 
 {{/*
-Name of the Secret that holds the PostgreSQL administrator password. A dependency cannot read the
-values of this chart, so its default, in `postgresql.auth.existingSecret`, is built from the
-release name only. The chart creates that Secret when `credentials.existingSecret` is empty.
+Name of the Secret that holds the PostgreSQL administrator password, which the `postgres` dependency
+reads: the credentials Secret, unless `postgresql.auth.existingSecret` names another one.
 */}}
 {{- define "infrahub-sync.postgresql.adminSecretName" -}}
 {{- include "postgres.secretName" .Subcharts.postgresql }}
-{{- end }}
-
-{{- define "infrahub-sync.postgresql.defaultAdminSecretName" -}}
-{{- printf "%s-postgresql-admin" .Release.Name }}
-{{- end }}
-
-{{/*
-True (non-empty) when `postgresql.auth.existingSecret` keeps its default.
-*/}}
-{{- define "infrahub-sync.postgresql.usesDefaultAdminSecret" -}}
-{{- if .Values.postgresql.enabled }}
-{{- if eq (include "infrahub-sync.postgresql.adminSecretName" .) (include "infrahub-sync.postgresql.defaultAdminSecretName" .) }}true{{- end }}
-{{- end }}
 {{- end }}
 
 {{/*
@@ -211,10 +195,35 @@ Argument: (dict "context" $ "name" "PREFECT_API_AUTH_STRING" "key" "INFRAHUB_SYN
 {{- end }}
 
 {{/*
-The Prefect server's API address.
+The Prefect server, installed by the `prefect-server` dependency. These helpers read the
+dependency's own values and helpers, so a changed name or port applies to its clients too.
 */}}
+{{- define "infrahub-sync.prefect.host" -}}
+{{- include "common.names.fullname" (index .Subcharts "prefect-server") }}
+{{- end }}
+
 {{- define "infrahub-sync.prefectApiUrl" -}}
-{{- printf "http://%s:4200/api" (include "infrahub-sync.componentName" (dict "context" . "component" "prefect-server")) }}
+{{- printf "http://%s:%v/api" (include "infrahub-sync.prefect.host" .) (index .Subcharts "prefect-server").Values.service.port }}
+{{- end }}
+
+{{/*
+The image of the Prefect server: "repository:tag".
+*/}}
+{{- define "infrahub-sync.prefect.image" -}}
+{{- $image := (index .Subcharts "prefect-server").Values.global.prefect.image }}
+{{- printf "%s:%s" (toString $image.repository) (toString $image.prefectTag) }}
+{{- end }}
+
+{{/*
+The PostgreSQL address that the Prefect server receives in PGHOST and PGPORT: "host:port".
+*/}}
+{{- define "infrahub-sync.prefect.databaseAddress" -}}
+{{- $prefect := index .Subcharts "prefect-server" }}
+{{- $env := dict }}
+{{- range $prefect.Values.global.prefect.env }}
+{{- $_ := set $env .name (tpl (toString .value) $prefect) }}
+{{- end }}
+{{- printf "%s:%s" (get $env "PGHOST") (get $env "PGPORT") }}
 {{- end }}
 
 {{/*
@@ -350,7 +359,7 @@ nothing for a value that is empty.
 {{- if or .Values.proxy.httpProxy .Values.proxy.httpsProxy }}
 {{- $internal := list
   (include "infrahub-sync.componentName" (dict "context" . "component" "api"))
-  (include "infrahub-sync.componentName" (dict "context" . "component" "prefect-server"))
+  (include "infrahub-sync.prefect.host" .)
   (include "infrahub-sync.componentName" (dict "context" . "component" "object-store"))
   ".svc" ".cluster.local" "localhost" "127.0.0.1" }}
 {{- if .Values.postgresql.enabled }}
@@ -515,51 +524,6 @@ shell is the container's first process, so it traps SIGTERM to stop.
 {{- end }}
 
 {{/*
-Init container of the Prefect server, with the bundled PostgreSQL only: waits until the Prefect
-role can log in to the Prefect database. The `ensure-databases` init container of the bootstrap Job
-creates both, before that Job waits for the Prefect server.
-*/}}
-{{- define "infrahub-sync.initContainer.waitForPrefectDatabase" -}}
-- name: wait-for-prefect-database
-  image: {{ include "infrahub-sync.postgresql.image" . | quote }}
-  imagePullPolicy: {{ .Values.postgresql.image.imagePullPolicy }}
-  securityContext:
-    {{- toYaml .Values.securityContext | nindent 4 }}
-  command:
-    - /bin/sh
-    - -ec
-    - |
-      trap 'exit 143' TERM
-      timeout="$1"
-      waited=0
-      echo "waiting for the database ${PGDATABASE} at ${PGHOST}:${PGPORT}"
-      until error="$(psql --no-psqlrc --quiet --command='SELECT 1' 2>&1 >/dev/null)"; do
-        if [ "$waited" -ge "$timeout" ]; then
-          echo "the database is not ready after ${waited}s: ${error}" >&2
-          exit 1
-        fi
-        sleep 5
-        waited=$((waited + 5))
-      done
-      echo "the database is ready after ${waited}s"
-    - wait-for-prefect-database
-    - {{ .Values.waitTimeoutSeconds | int | toString | quote }}
-  env:
-    - name: PGHOST
-      value: {{ include "infrahub-sync.postgresql.host" . | quote }}
-    - name: PGPORT
-      value: {{ .Values.postgresql.service.port | toString | quote }}
-    - name: PGCONNECT_TIMEOUT
-      value: "5"
-    - name: PGUSER
-      value: {{ .Values.postgresql.prefectRole | quote }}
-    - name: PGDATABASE
-      value: {{ .Values.postgresql.prefectDatabase | quote }}
-    {{- include "infrahub-sync.env.secretRef" (dict "context" . "name" "PGPASSWORD" "key" "INFRAHUB_SYNC_PREFECT_PASSWORD") | nindent 4 }}
-  {{- include "infrahub-sync.initContainer.resources" . | nindent 2 }}
-{{- end }}
-
-{{/*
 Init container of the bootstrap Job, with the bundled PostgreSQL only: creates the product and
 Prefect roles and databases as the administrator, as the `db-bootstrap` service of
 docker-compose.yml does on every start. The script creates a role or a database only when it is
@@ -596,9 +560,9 @@ missing, so it is safe to repeat, and a renamed role or database is created by t
       value: {{ $pg.productRole | quote }}
     {{- include "infrahub-sync.env.secretRef" (dict "context" . "name" "INFRAHUB_SYNC_PRODUCT_PASSWORD" "key" "INFRAHUB_SYNC_PRODUCT_PASSWORD") | nindent 4 }}
     - name: INFRAHUB_SYNC_PREFECT_DATABASE
-      value: {{ $pg.prefectDatabase | quote }}
+      value: prefect
     - name: INFRAHUB_SYNC_PREFECT_ROLE
-      value: {{ $pg.prefectRole | quote }}
+      value: prefect
     {{- include "infrahub-sync.env.secretRef" (dict "context" . "name" "INFRAHUB_SYNC_PREFECT_PASSWORD" "key" "INFRAHUB_SYNC_PREFECT_PASSWORD") | nindent 4 }}
     # The script's here-documents need a writable temporary directory.
     - name: TMPDIR
@@ -627,8 +591,7 @@ The volumes of the `ensure-databases` init container.
 
 {{/*
 The `data` of the credentials Secret: one key per credential value that is set. The key names
-are the variable names of the Compose `.env` file. The PostgreSQL administrator password has a
-Secret of its own, which the `postgres` dependency reads.
+are the variable names of the Compose `.env` file.
 */}}
 {{- define "infrahub-sync.secret.data" -}}
 {{- $keys := dict
@@ -637,6 +600,7 @@ Secret of its own, which the `postgres` dependency reads.
   "INFRAHUB_SYNC_PREFECT_AUTH_STRING" .Values.credentials.prefectAuthString
   "INFRAHUB_SYNC_S3_ACCESS_KEY" .Values.credentials.s3AccessKey
   "INFRAHUB_SYNC_S3_SECRET_KEY" .Values.credentials.s3SecretKey
+  "INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD" .Values.credentials.postgresAdminPassword
   "INFRAHUB_SYNC_PRODUCT_PASSWORD" .Values.credentials.productPassword
   "INFRAHUB_SYNC_PREFECT_PASSWORD" .Values.credentials.prefectPassword
   "INFRAHUB_SYNC_DATABASE_URL" .Values.credentials.databaseUrl
@@ -657,7 +621,7 @@ their labels, so a chart version change alone does not change them). Each is emp
 chart does not create that resource.
 */}}
 {{- define "infrahub-sync.checksum.secret" -}}
-{{- if not .Values.credentials.existingSecret }}
+{{- if not .Values.global.infrahubSync.existingSecret }}
 {{- include "infrahub-sync.secret.data" . | sha256sum }}
 {{- end }}
 {{- end }}
@@ -688,8 +652,8 @@ Job's pod template is part of the hash too: the `bootstrap` block (resources, sc
 annotations and labels, extra environment), the pull policy and pull secrets, the security
 contexts, the service account, the CA ConfigMap name, the wait timeout, the init container
 resources, whether the bundled object store runs, and, with the bundled PostgreSQL, the init
-containers that wait for it and create the roles and databases, and the administrator password. The
-chart version is part of it too, because a new chart version can change the Job's template itself.
+containers that wait for it and create the roles and databases. The chart version is part of it too,
+because a new chart version can change the Job's template itself.
 A change to one of them gives a new Job instead of a patch that Kubernetes refuses.
 */}}
 {{- define "infrahub-sync.bootstrapHash" -}}
@@ -715,7 +679,6 @@ A change to one of them gives a new Job instead of a patch that Kubernetes refus
 {{- $inputs = concat $inputs (list
   (include "infrahub-sync.initContainer.waitForPostgresql" .)
   (include "infrahub-sync.initContainer.ensureDatabases" .)
-  (.Values.credentials.postgresAdminPassword | toString | sha256sum)
 ) }}
 {{- end }}
 {{- join "\n" $inputs | sha256sum | trunc 8 }}

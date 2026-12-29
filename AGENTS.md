@@ -17,7 +17,9 @@ Each chart lives in `charts/<name>/`:
   chart installs when `<name>.enabled` is set.
 - `infrahub-sync`: a standalone chart that deploys Infrahub Sync. No other chart depends on it, and
   it depends on no other chart of this repository. It installs PostgreSQL from the CloudPirates
-  `postgres` chart, under the alias `postgresql`.
+  `postgres` chart, under the alias `postgresql`, and the Prefect server from the `prefect-server`
+  chart of Prefect, with the Sync image. A change to its `appVersion` also changes
+  `prefect-server.global.prefect.image.prefectTag` in its `values.yaml`.
 
 The charts depend on each other through the registry, not through local paths: `infrahub` pins a
 version of `infrahub-backup`, `infrahub-observability` and `infrahub-mcp`, and

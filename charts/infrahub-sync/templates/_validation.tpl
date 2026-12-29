@@ -2,36 +2,39 @@
 Render-time refusals. Each message names the value it refuses. Every template of the chart
 includes this, so `helm template` and `helm install` run it whatever the chart renders.
 
-With credentials.existingSecret set, the chart cannot read the Secret's keys at render time;
+With global.infrahubSync.existingSecret set, the chart cannot read the Secret's keys at render time;
 Kubernetes then names a missing key in the status of the pod that needs it.
 */}}
 {{- define "infrahub-sync.validate" -}}
 {{- $credentials := .Values.credentials }}
-{{- if not $credentials.existingSecret }}
-{{- $_ := required "credentials.adminAccountPassword is required when credentials.existingSecret is empty" $credentials.adminAccountPassword }}
-{{- $_ = required "credentials.encryptionKey is required when credentials.existingSecret is empty" $credentials.encryptionKey }}
-{{- $_ = required "credentials.workerToken is required when credentials.existingSecret is empty" $credentials.workerToken }}
-{{- $_ = required "credentials.prefectAuthString is required when credentials.existingSecret is empty" $credentials.prefectAuthString }}
-{{- $_ = required "credentials.s3AccessKey is required when credentials.existingSecret is empty" $credentials.s3AccessKey }}
-{{- $_ = required "credentials.s3SecretKey is required when credentials.existingSecret is empty" $credentials.s3SecretKey }}
+{{- $existingSecret := .Values.global.infrahubSync.existingSecret }}
+{{- if $credentials.existingSecret }}
+{{- fail (printf "credentials.existingSecret is not a value of this chart: set global.infrahubSync.existingSecret to %q instead" (toString $credentials.existingSecret)) }}
+{{- end }}
+{{- if not $existingSecret }}
+{{- $_ := required "credentials.adminAccountPassword is required when global.infrahubSync.existingSecret is empty" $credentials.adminAccountPassword }}
+{{- $_ = required "credentials.encryptionKey is required when global.infrahubSync.existingSecret is empty" $credentials.encryptionKey }}
+{{- $_ = required "credentials.workerToken is required when global.infrahubSync.existingSecret is empty" $credentials.workerToken }}
+{{- $_ = required "credentials.prefectAuthString is required when global.infrahubSync.existingSecret is empty" $credentials.prefectAuthString }}
+{{- $_ = required "credentials.s3AccessKey is required when global.infrahubSync.existingSecret is empty" $credentials.s3AccessKey }}
+{{- $_ = required "credentials.s3SecretKey is required when global.infrahubSync.existingSecret is empty" $credentials.s3SecretKey }}
 {{- if .Values.postgresql.enabled }}
-{{- if include "infrahub-sync.postgresql.usesDefaultAdminSecret" . }}
-{{- $_ = required "credentials.postgresAdminPassword is required when postgresql.enabled is true and credentials.existingSecret is empty" $credentials.postgresAdminPassword }}
+{{- if eq (include "infrahub-sync.postgresql.adminSecretName" .) (include "infrahub-sync.secretName" .) }}
+{{- $_ = required "credentials.postgresAdminPassword is required when postgresql.enabled is true and global.infrahubSync.existingSecret is empty" $credentials.postgresAdminPassword }}
 {{- end }}
-{{- $_ = required "credentials.productPassword is required when postgresql.enabled is true and credentials.existingSecret is empty" $credentials.productPassword }}
-{{- $_ = required "credentials.prefectPassword is required when postgresql.enabled is true and credentials.existingSecret is empty" $credentials.prefectPassword }}
+{{- $_ = required "credentials.productPassword is required when postgresql.enabled is true and global.infrahubSync.existingSecret is empty" $credentials.productPassword }}
+{{- $_ = required "credentials.prefectPassword is required when postgresql.enabled is true and global.infrahubSync.existingSecret is empty" $credentials.prefectPassword }}
 {{- else }}
-{{- $_ = required "credentials.databaseUrl is required when postgresql.enabled is false and credentials.existingSecret is empty" $credentials.databaseUrl }}
-{{- $_ = required "credentials.prefectDatabaseUrl is required when postgresql.enabled is false and credentials.existingSecret is empty" $credentials.prefectDatabaseUrl }}
+{{- $_ = required "credentials.databaseUrl is required when postgresql.enabled is false and global.infrahubSync.existingSecret is empty" $credentials.databaseUrl }}
+{{- $_ = required "credentials.prefectDatabaseUrl is required when postgresql.enabled is false and global.infrahubSync.existingSecret is empty" $credentials.prefectDatabaseUrl }}
 {{- end }}
-{{- else if include "infrahub-sync.postgresql.usesDefaultAdminSecret" . }}
-{{- fail (printf "postgresql.auth.existingSecret must name the Secret that holds the PostgreSQL administrator password when credentials.existingSecret is set and postgresql.enabled is true. When that Secret holds the key INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD, set postgresql.auth.existingSecret to %q too" $credentials.existingSecret) }}
 {{- end }}
 {{- /*
 Values that the chart renders as text. Helm reads an unquoted number as a floating-point
 number, so 3.0 would render as 3 and 12345678 as 1.2345678e+07. Each must be a string or unset.
 */}}
 {{- $strings := dict
+  "global.infrahubSync.existingSecret" $existingSecret
   "image.tag" .Values.image.tag
   "postgresql.image.tag" .Values.postgresql.image.tag
   "objectStore.image.tag" .Values.objectStore.image.tag
@@ -50,12 +53,26 @@ number, so 3.0 would render as 3 and 12345678 as 1.2345678e+07. Each must be a s
 {{- end }}
 {{- end }}
 {{- /*
+The `prefect-server` dependency cannot read the values of this chart. These checks compare what it
+receives in its own values with what this chart uses.
+*/}}
+{{- if ne (include "infrahub-sync.prefect.image" .) (include "infrahub-sync.image" .) }}
+{{- fail (printf "the Prefect server must run the Sync image %q, not %q: set prefect-server.global.prefect.image.repository and prefect-server.global.prefect.image.prefectTag to the repository and the tag of the Sync image" (include "infrahub-sync.image" .) (include "infrahub-sync.prefect.image" .)) }}
+{{- end }}
+{{- if .Values.postgresql.enabled }}
+{{- if ne (include "infrahub-sync.prefect.databaseAddress" .) (include "infrahub-sync.postgresql.address" .) }}
+{{- fail (printf "the bundled PostgreSQL is at %q, but the Prefect server connects to %q: change PGHOST and PGPORT in prefect-server.global.prefect.env" (include "infrahub-sync.postgresql.address" .) (include "infrahub-sync.prefect.databaseAddress" .)) }}
+{{- end }}
+{{- else if eq (toString (index .Subcharts "prefect-server").Values.externalDatabase.connectionString) "postgresql+asyncpg://" }}
+{{- fail (printf "the Prefect server needs the connection string of your PostgreSQL server when postgresql.enabled is false: set prefect-server.externalDatabase.connectionString to an empty value, prefect-server.externalDatabase.existingSecret to %q and prefect-server.externalDatabase.connectionStringSecretKey to INFRAHUB_SYNC_PREFECT_DATABASE_URL" (include "infrahub-sync.secretName" .)) }}
+{{- end }}
+{{- /*
 The rules that the Sync API applies at start to the `admin` account variables, checked here so
 that the render refuses a value that would stop the Sync API. The messages never hold the value.
 `len` counts bytes, not characters, so a password of 12 characters or more that the Sync API
 accepts always passes. The upper limit of 1,024 characters is left to the Sync API.
 */}}
-{{- if not $credentials.existingSecret }}
+{{- if not $existingSecret }}
 {{- if lt (len $credentials.adminAccountPassword) 12 }}
 {{- fail "credentials.adminAccountPassword must be at least 12 characters long" }}
 {{- end }}

@@ -1,0 +1,1 @@
+`credentials.existingSecret` is now `global.infrahubSync.existingSecret`, which the PostgreSQL server and the Prefect server read too. The chart refuses to render with the former name. Without an existing Secret, the chart now names the Secret that it creates `<release>-credentials`.

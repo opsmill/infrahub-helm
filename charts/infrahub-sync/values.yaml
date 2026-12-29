@@ -4,7 +4,15 @@
 # worker, the Prefect server and the bootstrap Job from the Sync image, and a bundled PostgreSQL
 # and object store. No value below holds a credential by default.
 
-# -- Sync image, used by the Sync API, the worker, the Prefect server and the bootstrap Job
+# Values that this chart and its `postgresql` and `prefect-server` dependencies read
+global:
+  infrahubSync:
+    # -- Name of an existing Secret that holds the credential keys. When set, the chart creates no
+    # Secret and reads none of the `credentials` values
+    existingSecret: ""
+
+# -- Sync image, used by the Sync API, the worker and the bootstrap Job. The Prefect server runs the
+# same image: when you change it, change `prefect-server.global.prefect.image` too
 image:
   # -- Image repository
   repository: registry.opsmill.io/opsmill/infrahub-sync
@@ -23,11 +31,9 @@ nameOverride: ""
 fullnameOverride: ""
 
 # -- Credentials of the deployment. Each key of the Secret is the variable name of the Compose
-# `.env` file, so `kubectl create secret generic <name> --from-env-file=.env` creates it.
+# `.env` file, so `kubectl create secret generic <name> --from-env-file=.env` creates it. The chart
+# does not read these values when `global.infrahubSync.existingSecret` names an existing Secret
 credentials:
-  # -- Name of an existing Secret that holds the credential keys. When set, the chart creates no
-  # Secret and the values below are not read
-  existingSecret: ""
   # -- `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD`: the password of the `admin` account, given to the
   # Sync API only. At least 12 characters. Required. The Sync API applies it at each start, so
   # change it and restart the Sync API to reset the `admin` password
@@ -44,14 +50,13 @@ credentials:
   # -- `INFRAHUB_SYNC_S3_SECRET_KEY`: the object store secret key. Required
   s3SecretKey: ""
   # -- `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD`: the administrator password of the bundled
-  # PostgreSQL, required with it. The chart stores it in the Secret that
-  # `postgresql.auth.existingSecret` names. PostgreSQL applies it only when it creates its volume
+  # PostgreSQL, required with it. PostgreSQL applies it only when it creates its volume
   postgresAdminPassword: ""
   # -- `INFRAHUB_SYNC_PRODUCT_PASSWORD`: the password of the product role. Required with the
   # bundled PostgreSQL. It is used in a connection string, so it must be URL-safe
   productPassword: ""
   # -- `INFRAHUB_SYNC_PREFECT_PASSWORD`: the password of the Prefect role. Required with the
-  # bundled PostgreSQL. It is used in a connection string, so it must be URL-safe
+  # bundled PostgreSQL
   prefectPassword: ""
   # -- `INFRAHUB_SYNC_DATABASE_URL`: the product database connection string. Required with an
   # external PostgreSQL
@@ -177,20 +182,18 @@ s3:
 
 # -- The bundled PostgreSQL, installed by the
 # [CloudPirates `postgres` chart](https://github.com/CloudPirates-io/helm-charts/tree/main/charts/postgres)
-# from the official `postgres` image. Every value of that chart can be set here. The `product` and
-# `prefect` values below belong to this chart: the bootstrap Job creates these roles and databases
+# from the official `postgres` image. Every value of that chart can be set here. The `product`
+# values below belong to this chart: the bootstrap Job creates this role and this database, and the
+# role and the database `prefect` of the Prefect server
 postgresql:
   # -- Deploy the bundled PostgreSQL. When false, set `credentials.databaseUrl` and
-  # `credentials.prefectDatabaseUrl`, or provide them in `credentials.existingSecret`
+  # `credentials.prefectDatabaseUrl`, or provide them in the existing Secret, and set
+  # `prefect-server.externalDatabase`
   enabled: true
   # -- Role that owns the product database
   productRole: infrahub_sync
   # -- Product database
   productDatabase: infrahub_sync
-  # -- Role that owns the Prefect database
-  prefectRole: prefect
-  # -- Prefect database
-  prefectDatabase: prefect
   image:
     # -- Image registry
     registry: docker.io
@@ -206,10 +209,9 @@ postgresql:
   auth:
     # -- Administrator role
     username: postgres
-    # -- Name of the Secret that holds the administrator password, a template. The chart creates
-    # the default one from `credentials.postgresAdminPassword`. With `credentials.existingSecret`,
-    # set the name of an existing Secret here too, for example the same one
-    existingSecret: "{{ .Release.Name }}-postgresql-admin"
+    # -- Name of the Secret that holds the administrator password, a template. The default is the
+    # Secret that holds the other credentials
+    existingSecret: '{{ include "infrahub-sync.secretName" . }}'
     secretKeys:
       # -- Key of the Secret that holds the administrator password
       adminPasswordKey: INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD
@@ -322,25 +324,125 @@ worker:
   # -- Additional environment variables (a list of `env` entries)
   extraEnv: []
 
-# -- The Prefect server, run from the Sync image. It serves this release only: Infrahub Sync does not
-# run its flows on the Prefect server of Infrahub
-prefectServer:
-  # -- `PREFECT_UI_ENABLED`. The chart offers no route to the UI
-  uiEnabled: false
-  # -- Resource requests and limits
-  resources: {}
-  # -- Node selector
-  nodeSelector: {}
-  # -- Tolerations
-  tolerations: []
-  # -- Affinity rules
-  affinity: {}
-  # -- Pod annotations
-  podAnnotations: {}
-  # -- Pod labels
-  podLabels: {}
-  # -- Additional environment variables (a list of `env` entries)
-  extraEnv: []
+# -- The Prefect server, installed by the
+# [`prefect-server` chart of Prefect](https://github.com/PrefectHQ/prefect-helm/tree/main/charts/prefect-server)
+# from the Sync image. Every value of that chart can be set here. It serves this release only:
+# Infrahub Sync does not run its flows on the Prefect server of Infrahub
+prefect-server:
+  # -- Empty names the Prefect server `<release>-prefect-server`. The chart of Prefect sets
+  # `prefect-server`: for a Service of that name, Kubernetes adds `PREFECT_SERVER_*` variables to the
+  # pods, and Prefect reads its settings from variables that start with `PREFECT_`
+  fullnameOverride: ""
+  global:
+    prefect:
+      image:
+        # -- Image repository, the same as `image.repository`
+        repository: registry.opsmill.io/opsmill/infrahub-sync
+        # -- Image tag, the same as `image.tag`, or as the chart's `appVersion` when that is empty
+        prefectTag: 3.0.0a8
+        # -- Image pull policy
+        pullPolicy: IfNotPresent
+        # -- Names of the image pull secrets of the Prefect server, which does not read
+        # `imagePullSecrets`
+        pullSecrets: []
+      # -- Environment that the Prefect server needs. Add your own entries to
+      # `prefect-server.server.env`. asyncpg, the PostgreSQL client of Prefect, reads the address, the
+      # role, the password and the database from the `PG*` entries
+      # @default -- the PostgreSQL connection, the API credential and the settings of the Prefect server
+      env:
+        - name: PGHOST
+          value: "{{ .Release.Name }}-postgresql"
+        - name: PGPORT
+          value: "5432"
+        - name: PGUSER
+          value: prefect
+        - name: PGDATABASE
+          value: prefect
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: '{{ include "infrahub-sync.secretName" . }}'
+              key: INFRAHUB_SYNC_PREFECT_PASSWORD
+              # The Secret does not hold it with an external PostgreSQL
+              optional: true
+        - name: PREFECT_SERVER_API_AUTH_STRING
+          valueFrom:
+            secretKeyRef:
+              name: '{{ include "infrahub-sync.secretName" . }}'
+              key: INFRAHUB_SYNC_PREFECT_AUTH_STRING
+        - name: PREFECT_SERVER_ANALYTICS_ENABLED
+          value: "false"
+        - name: PREFECT_UI_ENABLED
+          value: "{{ .Values.server.uiConfig.enabled }}"
+        # Directories that the pod can write to
+        - name: PREFECT_HOME
+          value: /home/prefect/.prefect
+        - name: TMPDIR
+          value: /tmp
+  server:
+    # -- Command: the `tini` of the Sync image
+    command:
+      - /usr/bin/tini
+      - -g
+      - --
+    # -- Arguments: the Prefect server application of the Sync image
+    args:
+      - uvicorn
+      - --host
+      - 0.0.0.0
+      - --port
+      - "4200"
+      - --factory
+      - infrahub_sync.service.prefect_server:create_prefect_app
+    # -- Additional environment variables (a list of `env` entries)
+    env: []
+    # -- Update strategy. The server migrates its database when it starts, so two servers never run
+    # at once
+    updateStrategy:
+      type: Recreate
+    # -- Mount a service account token
+    automountServiceAccountToken: false
+    # -- Pod security context. 10001 is the user of the Sync image
+    podSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 10001
+      runAsGroup: 10001
+      fsGroup: 10001
+      seccompProfile:
+        type: RuntimeDefault
+    # -- Container security context
+    containerSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 10001
+      readOnlyRootFilesystem: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+          - ALL
+    uiConfig:
+      # -- Serve the Prefect UI. This value belongs to this chart: the `PREFECT_UI_ENABLED` entry of
+      # `prefect-server.global.prefect.env` reads it
+      enabled: false
+      # -- Prefect API address that the browser of a Prefect UI user calls
+      prefectUiApiUrl: http://127.0.0.1:4200/api
+  serviceAccount:
+    # -- Create a service account for the Prefect server
+    create: false
+  externalDatabase:
+    # -- Connection string. The default holds no address, so the `PG*` entries give it. With
+    # `postgresql.enabled: false`, set it to an empty value and set the two values below
+    connectionString: postgresql+asyncpg://
+    # -- Name of the Secret that holds the connection string of an external PostgreSQL
+    existingSecret: ""
+    # -- Key of that Secret, for example `INFRAHUB_SYNC_PREFECT_DATABASE_URL`
+    connectionStringSecretKey: ""
+  secret:
+    # -- Create a Secret with a connection string, which this chart does not use
+    create: false
+  postgresql:
+    # -- Deploy the Bitnami PostgreSQL of the `prefect-server` chart. This chart installs its own
+    # PostgreSQL
+    enabled: false
 
 # -- The bootstrap Job
 bootstrap:
@@ -361,13 +463,12 @@ bootstrap:
   # -- Additional environment variables (a list of `env` entries)
   extraEnv: []
 
-# -- How long the init containers of the Prefect server and the bootstrap Job wait for
-# PostgreSQL, the Prefect database, the object store and the Prefect server before they fail, in
-# seconds
+# -- How long the init containers of the bootstrap Job wait for PostgreSQL, the object store and the
+# Prefect server before they fail, in seconds
 waitTimeoutSeconds: 600
 
-# -- The init containers of the Prefect server and the bootstrap Job: the waits for PostgreSQL,
-# the Prefect database, the object store and the Prefect server, and `ensure-databases`
+# -- The init containers of the bootstrap Job: the waits for PostgreSQL, the object store and the
+# Prefect server, and `ensure-databases`
 initContainer:
   # -- Resource requests and limits of each init container. A namespace with a ResourceQuota
   # refuses a pod whose containers set none

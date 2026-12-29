@@ -8,6 +8,9 @@ Infrahub Sync {{ include "infrahub-sync.image" . | splitList ":" | last }} is be
 
    The Sync API and the worker exit at start until the Job has written the bootstrap record,
    and Kubernetes restarts them. These restarts are expected.
+{{- if .Values.postgresql.enabled }}
+   The Prefect server restarts too, until the Job has created its PostgreSQL role and database.
+{{- end }}
 
 2. Reach the Sync API from your workstation:
 

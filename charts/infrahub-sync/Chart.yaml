@@ -22,3 +22,7 @@ dependencies:
     version: "0.24.2"
     repository: "oci://registry-1.docker.io/cloudpirates"
     condition: postgresql.enabled
+  # The Prefect server, run from the Sync image
+  - name: prefect-server
+    version: "2026.10.21032730"
+    repository: "https://prefecthq.github.io/prefect-helm"
