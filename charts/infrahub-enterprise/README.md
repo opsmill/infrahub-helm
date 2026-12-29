@@ -124,7 +124,7 @@ Use the overlay only on a cluster that assigns a uid of its own. Plain Kubernete
 
 | Repository | Name | Version |
 |------------|------|---------|
-| oci://registry.opsmill.io/opsmill/chart | infrahub | 5.0.0 |
+| oci://registry.opsmill.io/opsmill/chart | infrahub | 5.0.0-beta.1 |
 
 ## Values
 
