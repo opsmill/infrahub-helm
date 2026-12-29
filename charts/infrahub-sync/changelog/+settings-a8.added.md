@@ -1,0 +1,1 @@
+The new `settings.automaticResume`, `settings.healthCheckTimeoutSeconds` and `settings.healthMinWorkers` set `INFRAHUB_SYNC_AUTOMATIC_RESUME`, `INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT` and `INFRAHUB_SYNC_HEALTH_MIN_WORKERS` on the Sync API.

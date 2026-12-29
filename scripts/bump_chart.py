@@ -6,8 +6,10 @@ Subcommands:
     app-version <chart> <app-version> [--notes-url URL]
         Set `appVersion` of charts/<chart>, bump the chart `version` and add a
         `changed` news fragment. The chart gets a minor bump when the major or
-        minor part of `appVersion` changes, and a patch bump otherwise. Prints
-        the new chart version.
+        minor part of `appVersion` changes, and a patch bump otherwise. When
+        the chart runs the Prefect server from its own image, as infrahub-sync
+        does, also sets that image tag (`prefectTag`) in values.yaml and
+        README.md. Prints the new chart version.
 
     repin <chart> <version>
         Point every chart in this repository that pins <chart> from the OpsMill
@@ -55,6 +57,25 @@ def _fragment(chart: str, name: str, text: str) -> None:
     path.write_text(text + "\n")
 
 
+def _prefect_tag(chart: str, old_app: str, new_app: str) -> None:
+    """Move the image tag of the `prefect-server` dependency, when it is the image of the chart."""
+    values = CHARTS / chart / "values.yaml"
+    text = values.read_text()
+    old_tag = rf'^(\s*prefectTag: ){re.escape(old_app)}$'
+    if not re.search(old_tag, text, re.MULTILINE):
+        return
+    values.write_text(_replace_once(text, old_tag, rf"\g<1>{new_app}", f"prefectTag in {values}"))
+    readme = CHARTS / chart / "README.md"
+    readme.write_text(
+        _replace_once(
+            readme.read_text(),
+            rf'^(\| \S*\.prefectTag \| string \| `"){re.escape(old_app)}("` \|)',
+            rf"\g<1>{new_app}\g<2>",
+            f"the prefectTag row in {readme}",
+        )
+    )
+
+
 def app_version(chart: str, new_app: str, notes_url: str | None) -> None:
     chart_yaml = CHARTS / chart / "Chart.yaml"
     text = chart_yaml.read_text()
@@ -78,6 +99,7 @@ def app_version(chart: str, new_app: str, notes_url: str | None) -> None:
     text = _replace_once(text, r"^appVersion:.*$", f'appVersion: "{new_app}"', "appVersion")
     text = _replace_once(text, r"^version:.*$", f"version: {version}", "version")
     chart_yaml.write_text(text)
+    _prefect_tag(chart, old_app.group(1), new_app)
 
     sentence = f"Bumped the `{chart}` image to `{new_app}`."
     if notes_url:
