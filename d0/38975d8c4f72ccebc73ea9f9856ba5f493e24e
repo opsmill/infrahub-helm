@@ -1,0 +1,29 @@
+charts/infrahub-sync/README.md
+  s_dadded3734fdcd::t_cd17e6148ee89f 26-30,284
+charts/infrahub-sync/README.md.gotmpl
+  s_dadded3734fdcd::t_1065a969ddcded 25-29
+charts/infrahub-sync/templates/prefect/deployment.yaml
+  s_dadded3734fdcd::t_688e718e26cdcf 2-5
+charts/infrahub-sync/templates/prefect/service.yaml
+  s_dadded3734fdcd::t_d227fe4db9811b 1-17
+charts/infrahub-sync/values.yaml
+  s_dadded3734fdcd::t_fdf288880fe3ba 292-293
+tests/unit/test_infrahub_sync_chart.py
+  s_dadded3734fdcd::t_3f9b7c3f2eb54d 1377-1379
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d038975d8c4f72ccebc73ea9f9856ba5f493e24e",
+  "prompts": {},
+  "sessions": {
+    "s_dadded3734fdcd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c5926457-20ed-4827-bf3f-5baa9f7385a4",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Benoit Kohler <Kohler.benoit@bearchitek.com>"
+    }
+  }
+}
