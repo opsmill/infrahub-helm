@@ -1,1 +1,0 @@
-The chart now reads the task manager at the Service `infrahub-task-manager`, the name that the `infrahub` chart uses from version 5.0.0, instead of `prefect-server`. With an earlier `infrahub` chart, set `prefectExporter.prefectApiUrl` to `http://prefect-server:4200/api`. This URL now also gives the address that Alloy scrapes the metrics of the task manager from.
