@@ -1,0 +1,72 @@
+tests/e2e/test_infrahub_sync.py
+  s_dadded3734fdcd::t_e2cab85f0e99aa 23-24,290-312,336,342,412-413,440,464-486,522-523,584-592,594,597,600-601
+  s_dadded3734fdcd::t_782b9564e9d3d8 19-22,91,93,360-361,369-374,379-385,387,389-392,489-493,495,497-500,502,505-507,520,564-572,575-581,595-596,598-599
+  s_dadded3734fdcd::t_6c0dd4773447c8 487-488
+tests/e2e/conftest.py
+  s_dadded3734fdcd::t_782b9564e9d3d8 1221,1249
+charts/infrahub-sync/changelog/+worker-statefulset.changed.md
+  s_dadded3734fdcd::t_c10c13668f9260 1
+.github/workflows/ci.yml
+  s_dadded3734fdcd::t_782b9564e9d3d8 123-124
+charts/infrahub-sync/changelog/+upstream-postgresql.changed.md
+  s_dadded3734fdcd::t_c10c13668f9260 1
+AGENTS.md
+  s_dadded3734fdcd::t_0d28896fa5413a 19-20
+charts/infrahub-sync/templates/_helpers.tpl
+  s_dadded3734fdcd::t_f69897af6ec9ce 408,711
+  s_dadded3734fdcd::t_82c89d8f9d7221 122,150-200,240,356-358,478-480,484-485,494-496,498,500,510-511,513,518-566,570,572-573,581,583,585,587,591-592,597,602,608,619,621,630-631,690-693,714-720
+tests/unit/test_infrahub_sync_chart.py
+  s_dadded3734fdcd::t_9a4a23595a7f66 1086-1128
+  s_dadded3734fdcd::t_f69897af6ec9ce 29-40,105-108,135-194,330-331,333-334,337-339,341-354,380,393-399,402,408,411,494-499,521-526,606-607,632-636,648,650,719,742,776,780,783,982,1008-1013,1029-1031,1034-1035,1037,1045-1046,1049-1051,1055-1085,1129-1140,1167,1173,1176,1261,1264-1266,1269-1270,1272-1278,1285,1377-1379,1449,1491,1514-1515,1523-1524,1746-1747,1751-1754,1788
+charts/infrahub-sync/values.yaml
+  s_dadded3734fdcd::t_82c89d8f9d7221 16-17,46-48,134-135,178-181,194-215,221-236,284,286,295,297,301-304,306,308,365-366,370
+  s_dadded3734fdcd::t_f69897af6ec9ce 371
+charts/infrahub-sync/changelog/+own-object-store.housekeeping.md
+  s_dadded3734fdcd::t_c10c13668f9260 1
+charts/infrahub-sync/changelog/+adapters.added.md
+  s_dadded3734fdcd::t_c10c13668f9260 1
+charts/infrahub-sync/Chart.yaml
+  s_dadded3734fdcd::t_43b7434d2ca6fe 18-24
+charts/infrahub-sync/README.md.gotmpl
+  s_dadded3734fdcd::t_9a4a23595a7f66 162-164,177-179,199-201
+  s_dadded3734fdcd::t_c10c13668f9260 11-15,18-20,24-30,80-82,89-93,138-139,153-156,165-176,180-198,211
+  s_dadded3734fdcd::t_0868840c451292 157-161
+  s_dadded3734fdcd::t_49c943790e37fe 202
+charts/infrahub-sync/templates/prefect/deployment.yaml
+  s_dadded3734fdcd::t_43b7434d2ca6fe 40,65
+charts/infrahub-sync/templates/worker.yaml
+  s_dadded3734fdcd::t_782b9564e9d3d8 12
+  s_dadded3734fdcd::t_43b7434d2ca6fe 4-11,13-16,18,25-30,99,102-119
+charts/infrahub-sync/ci/lint-values.yaml
+  s_dadded3734fdcd::t_82c89d8f9d7221 5-7
+tests/README.md
+  s_dadded3734fdcd::t_e2cab85f0e99aa 16
+charts/infrahub-sync/templates/databases-configmap.yaml
+  s_dadded3734fdcd::t_43b7434d2ca6fe 1-41
+charts/infrahub-sync/templates/_validation.tpl
+  s_dadded3734fdcd::t_82c89d8f9d7221 18,20,27-28
+charts/infrahub-sync/README.md
+  s_dadded3734fdcd::t_0868840c451292 158-162
+  s_dadded3734fdcd::t_0d28896fa5413a 12-16,19-21,25-31,81-83,90-94,139-140,154-157,166-176,181-199,203,212,232-237,272,300,311-312,316,330,332-335,337-340,342,348,395-400,407
+  s_dadded3734fdcd::t_9a4a23595a7f66 163-165,200-202
+  s_dadded3734fdcd::t_7375e2b77f7069 178-180
+  s_dadded3734fdcd::t_8add260019d7c8 177
+charts/infrahub-sync/templates/secret.yaml
+  s_dadded3734fdcd::t_82c89d8f9d7221 12-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e55849faeb499d08e342a5cbb369592ac01e90ae",
+  "prompts": {},
+  "sessions": {
+    "s_dadded3734fdcd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c5926457-20ed-4827-bf3f-5baa9f7385a4",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Benoit Kohler <Kohler.benoit@bearchitek.com>"
+    }
+  }
+}
