@@ -1,22 +1,10 @@
 {{- include "infrahub-sync.validate" . }}
+{{- /*
+The Prefect server of this release. Sync does not share the Prefect server of Infrahub: each has
+its own work pools, deployments, configuration and Prefect version (infrahub-sync ADR 0019).
+*/}}
 {{- $name := include "infrahub-sync.componentName" (dict "context" . "component" "prefect-server") }}
 {{- $component := .Values.prefectServer }}
-apiVersion: v1
-kind: Service
-metadata:
-  name: {{ $name }}
-  labels:
-    {{- include "infrahub-sync.labels" (dict "context" . "component" "prefect-server") | nindent 4 }}
-spec:
-  type: ClusterIP
-  ports:
-    - name: http
-      port: 4200
-      targetPort: http
-      protocol: TCP
-  selector:
-    {{- include "infrahub-sync.selectorLabels" (dict "context" . "component" "prefect-server") | nindent 4 }}
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:

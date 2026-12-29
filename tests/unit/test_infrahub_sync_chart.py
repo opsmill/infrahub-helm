@@ -1374,7 +1374,9 @@ def test_rr34_job_name_ignores_the_release_revision(valid_values):
     No template reads `.Release.Revision`, and a render as an upgrade (`--is-upgrade`, which
     is what a later revision is) gives the same name as a render as an install.
     """
-    for template in (CHART / "templates").iterdir():
+    templates = [path for path in (CHART / "templates").rglob("*") if path.is_file()]
+    assert CHART / "templates" / "prefect" / "deployment.yaml" in templates
+    for template in templates:
         assert ".Release.Revision" not in template.read_text(), template.name
     assert bootstrap_job_name(valid_values, ("--is-upgrade",)) == bootstrap_job_name(
         valid_values

@@ -23,6 +23,11 @@ PostgreSQL and the object store are optional: set `postgresql.enabled: false` to
 PostgreSQL server, and `objectStore.enabled: false` with `s3.endpointUrl` to use an existing
 S3-compatible object store.
 
+The Prefect server is part of Infrahub Sync, and each release runs its own. You cannot run Infrahub
+Sync on the Prefect server of Infrahub: the two would share one Prefect configuration, and a
+Prefect upgrade of one would depend on the other
+([infrahub-sync ADR 0019](https://github.com/opsmill/infrahub-sync/blob/3.0.0a8/dev/adr/0019-prefect-is-an-internal-component-of-sync.md)).
+
 For the full procedure, read the
 [Kubernetes deployment](https://docs.infrahub.app/sync/kubernetes-deployment) page of the
 Infrahub Sync documentation. Until Infrahub Sync 3.0.0 is released, that page is in the
@@ -276,7 +281,7 @@ kubectl -n infrahub-sync port-forward svc/infrahub-sync-api 8000:8000
 | postgresql.productRole | string | `"infrahub_sync"` | Role that owns the product database |
 | postgresql.resources | object | `{}` | Resource requests and limits |
 | postgresql.tolerations | list | `[]` | Tolerations |
-| prefectServer | object | `{"affinity":{},"extraEnv":[],"nodeSelector":{},"podAnnotations":{},"podLabels":{},"resources":{},"tolerations":[],"uiEnabled":false}` | The Prefect server, run from the Sync image |
+| prefectServer | object | `{"affinity":{},"extraEnv":[],"nodeSelector":{},"podAnnotations":{},"podLabels":{},"resources":{},"tolerations":[],"uiEnabled":false}` | The Prefect server, run from the Sync image. It serves this release only: Infrahub Sync does not run its flows on the Prefect server of Infrahub |
 | prefectServer.affinity | object | `{}` | Affinity rules |
 | prefectServer.extraEnv | list | `[]` | Additional environment variables (a list of `env` entries) |
 | prefectServer.nodeSelector | object | `{}` | Node selector |
