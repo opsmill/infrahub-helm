@@ -223,8 +223,10 @@ prefectExporter:
     repository: prefecthq/prometheus-prefect-exporter
     tag: "3.3.0"
     pullPolicy: ""  # falls back to global.imagePullPolicy
-  # -- PREFECT_API_URL. Empty string defaults to the task-manager service of
-  # the sibling infrahub release (see _helpers.tpl).
+  # -- URL of the task manager API, for the exporter and for the metrics of the
+  # task manager. Empty string defaults to `http://infrahub-task-manager:4200/api`,
+  # the Service of the infrahub chart. For an infrahub chart earlier than 5.0.0,
+  # set `http://prefect-server:4200/api`.
   prefectApiUrl: ""
   # -- Log level passed to the exporter.
   logLevel: WARNING

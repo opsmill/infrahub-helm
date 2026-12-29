@@ -335,13 +335,13 @@ data:
     {{- end }}
 
     // --- Task manager (Prefect server) ---
-    // The infrahub chart embeds prefect-server as a subchart whose Service
-    // is fixed-named "prefect-server" (no release prefix); the infrahub chart
-    // hard-codes PREFECT_API_URL accordingly.
+    // The scheme, the host and the port come from the URL that the Prefect exporter uses.
+    {{- $taskManager := urlParse (include "infrahub-observability.prefectApiUrl" .) }}
     prometheus.scrape "prefect" {
       targets = [
-        {"__address__" = "prefect-server:4200"},
+        {"__address__" = "{{ $taskManager.host }}"},
       ]
+      scheme          = "{{ $taskManager.scheme }}"
       forward_to      = [prometheus.remote_write.prometheus.receiver]
       job_name        = "task-manager"
       metrics_path    = "/api/metrics"
