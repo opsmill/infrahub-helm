@@ -1,0 +1,1 @@
+With `values.openshift.yaml`, the task worker no longer sets `INFRAHUB_GIT_GLOBAL_CONFIG_FILE`, because `/home/infrahub/.gitconfig` is the default since Infrahub 1.13. With an earlier Infrahub image, set the variable to that path.

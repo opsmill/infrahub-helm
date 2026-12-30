@@ -35,13 +35,13 @@
 #   to boot".
 # - /opt/infrahub/git, same ownership: the task worker cannot clone
 #   repositories.
-# - The home directory. The uid has no /etc/passwd entry, so HOME is /, where
-#   Prefect cannot create .prefect. The task worker writes its global git
-#   configuration to /opt/infrahub/.gitconfig (`git.global_config_file`), which
-#   it cannot update: the http.sslCAInfo and http.sslVerify keys set from
-#   `git.tls_ca_file` and `git.tls_insecure` are never written, and cloning
-#   from an HTTPS remote behind a private CA fails certificate verification.
-#   The worker only logs the error at startup.
+# - The home directory, /home/infrahub. Prefect creates .prefect there, and the
+#   task worker writes its global git configuration to .gitconfig there
+#   (`git.global_config_file`). When the worker cannot write that file, the
+#   http.sslCAInfo and http.sslVerify keys set from `git.tls_ca_file` and
+#   `git.tls_insecure` are missing, and cloning from an HTTPS remote behind a
+#   private CA fails certificate verification. The worker only logs the error
+#   at startup.
 #
 # Each is redirected onto an emptyDir, which the SCC's fsGroup makes writable -
 # no more ephemeral than the container filesystem those paths live on today.
@@ -72,8 +72,6 @@ infrahub:
   infrahubTaskWorker:
     podSecurityContext: null
     infrahubTaskWorker:
-      env:
-        INFRAHUB_GIT_GLOBAL_CONFIG_FILE: /home/infrahub/.gitconfig
       extraVolumes: *infrahubVolumes
       extraVolumeMounts: *infrahubVolumeMounts
 
